@@ -166,6 +166,9 @@ export default function LiveLabClient({
       <div className={styles.container}>
         <header className={styles.header}>
           <div className={styles.headerTitle}>
+            <a href="/practice" className={`t-caption ${styles.backLink}`}>
+              ← Практика
+            </a>
             <h1 className="t-title">Live Lab · Gemini Live 1</h1>
             <p className={`t-caption ${styles.subtitle}`}>
               Прототип живого голосового экзамена ({liveModel})
@@ -404,6 +407,7 @@ export default function LiveLabClient({
               <FeedbackCard
                 feedback={feedback}
                 learnerText={evaluatedLearnerText}
+                l1={l1}
                 onNext={() => setFeedback(null)}
                 onSpeak={(text) => {
                   void speakNorwegian(text);

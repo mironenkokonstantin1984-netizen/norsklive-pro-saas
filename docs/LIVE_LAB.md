@@ -1,34 +1,34 @@
 # Live Lab — Gemini Live 1 WebRTC Prototype
 
-Feature-flagged lab prototype (`/lab/live`) evaluating direct browser-to-examiner Norwegian oral exam practice using **Gemini Live 1** (`gemini-live-1`) over the Live Interactions API (`v1beta`, WebRTC + `"events"` DataChannel).
+Feature-flagged lab prototype (`/lab/live`) evaluating direct browser-to-examiner Norwegian oral exam practice using **Gemini Live 1** (`gemini-live-1`, `nb-NO`, default voice `Fola`) over the Live Interactions API (`v1beta`, WebRTC + `"events"` DataChannel).
 
-> **Important:** Disabled by default (`LIVE_LAB_ENABLED` unset → all routes and `/lab/live` return HTTP 404). Direct Gemini Developer API (`generativelanguage.googleapis.com`) is for **local/teacher lab evaluation only** and must NOT be enabled in EU/EEA production without moving to Vertex AI EU multi-region.
+> **Important:** Disabled by default (`LIVE_LAB_ENABLED` unset → all routes and `/lab/live` return HTTP 404, and `/practice` shows no link). Direct Gemini Developer API (`generativelanguage.googleapis.com`) is for **local/teacher/personal beta evaluation only** and must NOT be enabled for EU/EEA production learners without moving to Vertex AI EU multi-region. `gemini-live-1` requires a **Paid-tier** `GEMINI_API_KEY`.
 
-## Local setup
+## Setup (local or Vercel preview/beta)
 
-Add to `.env.local` (never commit secrets):
+Add to `.env.local` (or Vercel Environment Variables; never commit secrets):
 
 ```bash
 LIVE_LAB_ENABLED=true
-GEMINI_API_KEY=<your-gemini-api-key>
+GEMINI_API_KEY=<your-paid-tier-gemini-api-key>
 GEMINI_LIVE_MODEL=gemini-live-1
 GEMINI_LIVE_MAX_DURATION_SEC=300
-# Optional preset voice name from GET /v1beta/voices?type=prebuilt
-GEMINI_LIVE_VOICE=
+# Optional preset voice name from GET /v1beta/voices?type=prebuilt (defaults to Fola)
+GEMINI_LIVE_VOICE=Fola
 ```
 
-Run `npm run dev` and open `/lab/live`.
+Open `/practice` and click «Живой разговор (Beta)» (or open `/lab/live` directly).
 
-## WebRTC server-proxy architecture
+## Stateless WebRTC architecture (Vercel serverless-safe)
 
-The browser never receives `GEMINI_API_KEY` or the ephemeral `auth_token`:
+The browser never receives `GEMINI_API_KEY` or any ephemeral `auth_token`:
 
-1. `POST /api/live/session` — validates request with Zod, checks auth/quota (if `AUTH_ENABLED=true`) and rate limit, creates a `store: false` interaction on `/v1beta/interactions`, mints an interaction-scoped `auth_token` expiring at `maxDurationSec + 60s`, stores `{ authToken, expiresAt, userId }` in server memory, and returns `{ interactionId, model, maxDurationSec, expiresAt, openingLine }`.
-2. Browser creates `RTCPeerConnection`, attaches local microphone audio (`echoCancellation`, `noiseSuppression`, `autoGainControl`), opens `"events"` `RTCDataChannel`, gathers ICE candidates, and sends SDP offer to `POST /api/live/webrtc`.
-3. `POST /api/live/webrtc` — validates `interactionId` regex and ownership, looks up the server-held `authToken`, forwards `{ offer_sdp }` to `/v1beta/interactions/{id}:webrtc`, and returns `{ sdp, type: "answer" }`.
-4. RTP carries audio directly (muting uses `micTrack.enabled = false`). The `"events"` DataChannel delivers `transcript.start/delta/stop`, `output.audio.start/stop`, `output.interrupted`, `interaction.status_update`, and `interaction.requires_reconnection`.
-5. On stop, timeout, unmount, or `pagehide`, the client sends `interaction.complete` over DataChannel and calls `POST /api/live/complete`, which revokes the `auth_token` (`DELETE .../auth_tokens/{token}`), best-effort cancels the interaction, and removes the session from memory.
-6. After the call, «Разобрать ошибки» posts up to 40 transcript turns to `POST /api/live/evaluate`, which calls `gemini-3.8-flash` (`thinkingConfig.thinkingLevel: "LOW"`), validates with `CoachFeedbackSchema`, runs `filterFeedbackErrorsByLearnerText`, and renders `<FeedbackCard />`.
+1. Browser captures microphone audio (`echoCancellation`, `noiseSuppression`, `autoGainControl`), creates `RTCPeerConnection` + `"events"` `RTCDataChannel`, gathers ICE candidates, and sends a **single stateless request** to `POST /api/live/webrtc` with `{ scenarioId, level, l1, mode, sdp }`.
+2. Inside that single serverless invocation, `POST /api/live/webrtc` validates input with Zod, checks auth/quota (if `AUTH_ENABLED=true`) and rate limit, creates a `store: false` interaction on `/v1beta/interactions` with `speech_config: [{ voice: "Fola", language: "nb-NO" }]`, and immediately exchanges `{ offer_sdp }` via `/v1beta/interactions/{id}:webrtc` using server-side `x-goog-api-key`. If `:webrtc` fails, the handler best-effort calls `:cancel`. This avoids cross-instance `sessionStore` 404s on Vercel.
+3. The legacy 2-step flow (`POST /api/live/session` → `POST /api/live/webrtc` with `{ interactionId, sdp }`) remains available for backwards compatibility.
+4. RTP carries bidirectional audio directly (muting uses `micTrack.enabled = false`). The `"events"` DataChannel handles official Live Interactions events (`output.transcript.start/delta/stop` keyed by `transcript_id` + `source`, `transcription_type: "interim" | "final"`, `output.audio.start/stop`, `output.interrupted`, `interaction.status_update`, `interaction.completed`, `interaction.cancelled`, `interaction.requires_reconnection`, `error`) as well as legacy `transcript.*` events.
+5. On stop, timeout, unmount, or `pagehide`, the client sends `interaction.complete` over DataChannel and calls `POST /api/live/complete`, which revokes any locally cached token and always sends `POST /interactions/{id}:cancel` even on a cold serverless instance with an empty in-memory store.
+6. After the call, «Разобрать ошибки» posts up to 40 transcript turns to `POST /api/live/evaluate`, which calls `GEMINI_MODEL` (default `gemini-3.8-flash` with fallback support on PR #86) with `thinkingConfig.thinkingLevel: "LOW"`, validates with `CoachFeedbackSchema`, runs `filterFeedbackErrorsByLearnerText`, and renders `<FeedbackCard l1={l1} />`.
 
 ## Teacher benchmark protocol (aligned with `docs/IDEA_VALIDATION.md §9`)
 
@@ -59,7 +59,8 @@ Run at least 8 learner turns per scenario across A2 and B1:
 Before enabling live voice for learners in Norway/EU:
 
 - [ ] Move live inference to Vertex AI / Gemini Platform `eu` multi-region (`https://aiplatform.eu.rep.googleapis.com`) using server IAM credentials (Cloud Run EU or LiveKit EU relay — no browser Developer API tokens).
+- [ ] Add explicit `connect-src` allowances if connecting directly to Google endpoints from the browser.
 - [ ] Verify DPIA, processor DPA, and explicit learner audio consent copy.
-- [ ] Replace in-memory `sessionStore.ts` and `rateLimit.ts` with Redis/Upstash across server instances.
+- [ ] Replace in-memory `sessionStore.ts`, `rateLimit.ts`, and `inFlightByUser` with Redis/Upstash across server instances.
 - [ ] Persist consented transcripts/scores only in EU Supabase tables under RLS.
 - [ ] Add automated duration billing caps and per-plan daily live-minutes quota checks.

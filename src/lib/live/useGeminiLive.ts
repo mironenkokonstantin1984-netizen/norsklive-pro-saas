@@ -26,6 +26,15 @@ export interface StartLiveCallOptions {
   mode: 'study' | 'exam';
 }
 
+export interface LiveEventState {
+  status: LiveCallStatus;
+  error: string | null;
+  reconnectNotice: boolean;
+  transcript: LiveTranscriptTurn[];
+  activeTranscriptIds: { user: string | null; ai: string | null };
+  turnSeq: number;
+}
+
 export interface UseGeminiLiveResult {
   status: LiveCallStatus;
   error: string | null;
@@ -44,8 +53,10 @@ export interface UseGeminiLiveResult {
 interface DataChannelEventPayload {
   event_type?: string;
   type?: string;
+  source?: string;
   role?: string;
   speaker?: string;
+  transcript_id?: string;
   text?: string;
   delta?: string;
   transcript?: string;
@@ -54,9 +65,223 @@ interface DataChannelEventPayload {
 }
 
 function resolveSpeaker(payload: DataChannelEventPayload): 'user' | 'ai' {
-  const raw = (payload.speaker || payload.role || '').toLowerCase();
+  const raw = (payload.source || payload.speaker || payload.role || '').toLowerCase();
   if (raw === 'user' || raw === 'candidate' || raw === 'input') return 'user';
   return 'ai';
+}
+
+function resolveTranscriptId(
+  payload: DataChannelEventPayload,
+  speaker: 'user' | 'ai',
+  state: LiveEventState,
+  allowCreate: boolean
+): { id: string | null; nextSeq: number } {
+  const explicitId =
+    typeof payload.transcript_id === 'string' && payload.transcript_id.trim().length > 0
+      ? payload.transcript_id.trim()
+      : null;
+  if (explicitId) {
+    return { id: explicitId, nextSeq: state.turnSeq };
+  }
+  const activeId = state.activeTranscriptIds[speaker];
+  if (activeId) {
+    return { id: activeId, nextSeq: state.turnSeq };
+  }
+  if (!allowCreate) {
+    return { id: null, nextSeq: state.turnSeq };
+  }
+  const nextSeq = state.turnSeq + 1;
+  return { id: `turn-${nextSeq}`, nextSeq };
+}
+
+/**
+ * Pure reducer handling both official Live Interactions wire events (`output.transcript.*`,
+ * `interaction.*`, `output.audio.*`, `error`) and legacy `transcript.*` events.
+ */
+export function applyLiveDataChannelEvent(
+  prev: LiveEventState,
+  rawData: string,
+  nowMs: number = Date.now()
+): LiveEventState {
+  let payload: DataChannelEventPayload;
+  try {
+    payload = JSON.parse(rawData) as DataChannelEventPayload;
+  } catch {
+    return prev;
+  }
+
+  const eventType = payload.event_type || payload.type || '';
+  if (!eventType) return prev;
+
+  if (eventType === 'output.audio.start') {
+    return { ...prev, status: 'speaking' };
+  }
+
+  if (eventType === 'output.audio.stop' || eventType === 'output.interrupted') {
+    return { ...prev, status: 'listening' };
+  }
+
+  if (eventType === 'interaction.status_update') {
+    const next = (payload.status || '').toLowerCase();
+    if (
+      next === 'thinking' ||
+      next === 'processing' ||
+      next === 'in_progress' ||
+      next === 'requires_action'
+    ) {
+      return { ...prev, status: 'thinking' };
+    }
+    if (next === 'speaking') {
+      return { ...prev, status: 'speaking' };
+    }
+    if (next === 'idle' || next === 'listening') {
+      return { ...prev, status: 'listening' };
+    }
+    if (next === 'completed' || next === 'cancelled') {
+      return { ...prev, status: 'ended' };
+    }
+    if (next === 'failed') {
+      return {
+        ...prev,
+        status: 'error',
+        error: 'Соединение с экзаменатором прервалось. Попробуйте начать звонок снова.'
+      };
+    }
+    return prev;
+  }
+
+  if (eventType === 'interaction.completed' || eventType === 'interaction.cancelled') {
+    return { ...prev, status: 'ended' };
+  }
+
+  if (eventType === 'interaction.requires_reconnection') {
+    return { ...prev, reconnectNotice: true };
+  }
+
+  if (eventType === 'error') {
+    return {
+      ...prev,
+      status: 'error',
+      error: 'Соединение с экзаменатором прервалось. Попробуйте начать звонок снова.'
+    };
+  }
+
+  if (eventType === 'output.transcript.start' || eventType === 'transcript.start') {
+    const speaker = resolveSpeaker(payload);
+    const hasExplicitId =
+      typeof payload.transcript_id === 'string' && payload.transcript_id.trim().length > 0;
+    const nextSeq = hasExplicitId ? prev.turnSeq : prev.turnSeq + 1;
+    const turnId = hasExplicitId ? payload.transcript_id!.trim() : `turn-${nextSeq}`;
+    const initialText = payload.text || payload.transcript || '';
+
+    const exists = prev.transcript.some((item) => item.id === turnId);
+    const transcript = exists
+      ? prev.transcript.map((item) =>
+          item.id === turnId ? { ...item, text: initialText || item.text, isFinal: false } : item
+        )
+      : [
+          ...prev.transcript,
+          {
+            id: turnId,
+            speaker,
+            text: initialText,
+            isFinal: false,
+            timestampMs: nowMs
+          }
+        ];
+
+    return {
+      ...prev,
+      turnSeq: nextSeq,
+      activeTranscriptIds: { ...prev.activeTranscriptIds, [speaker]: turnId },
+      transcript
+    };
+  }
+
+  if (eventType === 'output.transcript.delta' || eventType === 'transcript.delta') {
+    const speaker = resolveSpeaker(payload);
+    const chunk = payload.delta ?? payload.text ?? payload.transcript ?? '';
+    if (!chunk) return prev;
+    const isInterim = payload.transcription_type === 'interim';
+    const { id: turnId, nextSeq } = resolveTranscriptId(payload, speaker, prev, true);
+    if (!turnId) return prev;
+
+    const existing = prev.transcript.find((item) => item.id === turnId);
+    const transcript = existing
+      ? prev.transcript.map((item) => {
+          if (item.id !== turnId) return item;
+          if (isInterim) {
+            return { ...item, text: chunk, isFinal: false };
+          }
+          return { ...item, text: `${item.text}${chunk}`, isFinal: false };
+        })
+      : [
+          ...prev.transcript,
+          {
+            id: turnId,
+            speaker,
+            text: chunk,
+            isFinal: false,
+            timestampMs: nowMs
+          }
+        ];
+
+    return {
+      ...prev,
+      turnSeq: nextSeq,
+      activeTranscriptIds: { ...prev.activeTranscriptIds, [speaker]: turnId },
+      transcript
+    };
+  }
+
+  if (eventType === 'output.transcript.stop' || eventType === 'transcript.stop') {
+    const speaker = resolveSpeaker(payload);
+    const finalText = payload.text || payload.transcript;
+    const { id: turnId } = resolveTranscriptId(payload, speaker, prev, false);
+    if (!turnId) return prev;
+
+    const nextActive =
+      prev.activeTranscriptIds[speaker] === turnId
+        ? { ...prev.activeTranscriptIds, [speaker]: null }
+        : prev.activeTranscriptIds;
+
+    const exists = prev.transcript.some((item) => item.id === turnId);
+    const transcript = (
+      exists
+        ? prev.transcript.map((item) =>
+            item.id === turnId
+              ? {
+                  ...item,
+                  text:
+                    typeof finalText === 'string' && finalText.trim()
+                      ? finalText
+                      : item.text,
+                  isFinal: true
+                }
+              : item
+          )
+        : typeof finalText === 'string' && finalText.trim()
+          ? [
+              ...prev.transcript,
+              {
+                id: turnId,
+                speaker,
+                text: finalText,
+                isFinal: true,
+                timestampMs: nowMs
+              }
+            ]
+          : prev.transcript
+    ).filter((item) => item.text.trim().length > 0);
+
+    return {
+      ...prev,
+      activeTranscriptIds: nextActive,
+      transcript
+    };
+  }
+
+  return prev;
 }
 
 function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number = 1500): Promise<void> {
@@ -82,14 +307,35 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number = 1500): P
   });
 }
 
+function createInitialEventState(): LiveEventState {
+  return {
+    status: 'idle',
+    error: null,
+    reconnectNotice: false,
+    transcript: [],
+    activeTranscriptIds: { user: null, ai: null },
+    turnSeq: 0
+  };
+}
+
+function errorMessageForStatus(status: number): string {
+  if (status === 402) {
+    return 'Дневной лимит запросов исчерпан. Попробуйте завтра.';
+  }
+  if (status === 429) {
+    return 'Слишком много запросов. Подождите немного и попробуйте снова.';
+  }
+  if (status === 503) {
+    return 'Голосовой режим сейчас недоступен. Проверьте настройки Live API (требуется Paid tier) или попробуйте позже.';
+  }
+  return 'Не удалось установить голосовое соединение.';
+}
+
 export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiveResult {
-  const [status, setStatus] = useState<LiveCallStatus>('idle');
-  const [error, setError] = useState<string | null>(null);
+  const [eventState, setEventState] = useState<LiveEventState>(createInitialEventState);
   const [muted, setMuted] = useState<boolean>(false);
   const [remainingSec, setRemainingSec] = useState<number>(initialMaxDurationSec);
   const [interactionId, setInteractionId] = useState<string | null>(null);
-  const [transcript, setTranscript] = useState<LiveTranscriptTurn[]>([]);
-  const [reconnectNotice, setReconnectNotice] = useState<boolean>(false);
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -97,11 +343,6 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const interactionIdRef = useRef<string | null>(null);
-  const activeTranscriptIdRef = useRef<{ user: string | null; ai: string | null }>({
-    user: null,
-    ai: null
-  });
-  const turnSeqRef = useRef<number>(0);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -171,133 +412,23 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
     }
 
     setMuted(false);
-    setReconnectNotice(false);
-    setStatus((prev) => (prev === 'idle' ? 'idle' : 'ended'));
+    setEventState((prev) => ({
+      ...prev,
+      reconnectNotice: false,
+      status: prev.status === 'idle' ? 'idle' : 'ended'
+    }));
   }, [cleanupMediaAndPeer]);
 
   const handleDataMessage = useCallback((rawData: string) => {
-    let payload: DataChannelEventPayload;
-    try {
-      payload = JSON.parse(rawData) as DataChannelEventPayload;
-    } catch {
-      return;
-    }
-
-    const eventType = payload.event_type || payload.type || '';
-    if (!eventType) return;
-
-    if (eventType === 'output.audio.start') {
-      setStatus('speaking');
-      return;
-    }
-
-    if (eventType === 'output.audio.stop' || eventType === 'output.interrupted') {
-      setStatus('listening');
-      return;
-    }
-
-    if (eventType === 'interaction.status_update') {
-      const next = (payload.status || '').toLowerCase();
-      if (next === 'thinking' || next === 'processing') {
-        setStatus('thinking');
-      } else if (next === 'speaking') {
-        setStatus('speaking');
-      } else if (next === 'idle' || next === 'listening') {
-        setStatus('listening');
-      }
-      return;
-    }
-
-    if (eventType === 'interaction.requires_reconnection') {
-      setReconnectNotice(true);
-      return;
-    }
-
-    if (eventType === 'transcript.start') {
-      const speaker = resolveSpeaker(payload);
-      turnSeqRef.current += 1;
-      const turnId = `turn-${turnSeqRef.current}`;
-      activeTranscriptIdRef.current[speaker] = turnId;
-      const initialText = payload.text || payload.transcript || '';
-      setTranscript((prev) => [
-        ...prev,
-        {
-          id: turnId,
-          speaker,
-          text: initialText,
-          isFinal: false,
-          timestampMs: Date.now()
-        }
-      ]);
-      return;
-    }
-
-    if (eventType === 'transcript.delta') {
-      const speaker = resolveSpeaker(payload);
-      const chunk = payload.delta ?? payload.text ?? payload.transcript ?? '';
-      if (!chunk) return;
-      const isInterim = payload.transcription_type === 'interim';
-      const existingId = activeTranscriptIdRef.current[speaker];
-
-      if (!existingId) {
-        turnSeqRef.current += 1;
-        const turnId = `turn-${turnSeqRef.current}`;
-        activeTranscriptIdRef.current[speaker] = turnId;
-        setTranscript((prev) => [
-          ...prev,
-          {
-            id: turnId,
-            speaker,
-            text: chunk,
-            isFinal: false,
-            timestampMs: Date.now()
-          }
-        ]);
-        return;
-      }
-
-      setTranscript((prev) =>
-        prev.map((item) => {
-          if (item.id !== existingId) return item;
-          if (isInterim) {
-            return { ...item, text: chunk, isFinal: false };
-          }
-          return { ...item, text: `${item.text}${chunk}`, isFinal: false };
-        })
-      );
-      return;
-    }
-
-    if (eventType === 'transcript.stop') {
-      const speaker = resolveSpeaker(payload);
-      const finalText = payload.text || payload.transcript;
-      const existingId = activeTranscriptIdRef.current[speaker];
-      activeTranscriptIdRef.current[speaker] = null;
-      if (!existingId) return;
-
-      setTranscript((prev) =>
-        prev
-          .map((item) =>
-            item.id === existingId
-              ? {
-                  ...item,
-                  text: typeof finalText === 'string' && finalText.trim() ? finalText : item.text,
-                  isFinal: true
-                }
-              : item
-          )
-          .filter((item) => item.text.trim().length > 0)
-      );
-    }
+    setEventState((prev) => applyLiveDataChannelEvent(prev, rawData));
   }, []);
 
   const start = useCallback(
     async (options: StartLiveCallOptions) => {
-      setError(null);
-      setTranscript([]);
-      setReconnectNotice(false);
-      setStatus('connecting');
-      activeTranscriptIdRef.current = { user: null, ai: null };
+      setEventState({
+        ...createInitialEventState(),
+        status: 'connecting'
+      });
 
       try {
         if (
@@ -316,29 +447,6 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
           }
         });
         streamRef.current = stream;
-
-        const sessionRes = await globalThis.fetch('/api/live/session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(options)
-        });
-
-        if (!sessionRes.ok) {
-          throw new Error('Не удалось запустить голосовой экзамен. Попробуйте позже.');
-        }
-
-        const sessionData = (await sessionRes.json()) as {
-          interactionId: string;
-          maxDurationSec: number;
-        };
-
-        interactionIdRef.current = sessionData.interactionId;
-        setInteractionId(sessionData.interactionId);
-        const duration =
-          typeof sessionData.maxDurationSec === 'number' && sessionData.maxDurationSec > 0
-            ? sessionData.maxDurationSec
-            : initialMaxDurationSec;
-        setRemainingSec(duration);
 
         const pc = new RTCPeerConnection();
         pcRef.current = pc;
@@ -359,6 +467,23 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
           }
         };
 
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === 'failed') {
+            setEventState((prev) => ({
+              ...prev,
+              status: 'error',
+              error: 'Соединение с экзаменатором прервалось. Попробуйте начать звонок снова.'
+            }));
+            cleanupMediaAndPeer();
+          } else if (pc.connectionState === 'closed') {
+            setEventState((prev) => ({
+              ...prev,
+              reconnectNotice: false,
+              status: prev.status === 'idle' || prev.status === 'error' ? prev.status : 'ended'
+            }));
+          }
+        };
+
         const dc = pc.createDataChannel('events');
         dcRef.current = dc;
         dc.onmessage = (event) => {
@@ -367,10 +492,13 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
           }
         };
         dc.onopen = () => {
-          setStatus('listening');
+          setEventState((prev) => ({ ...prev, status: 'listening' }));
         };
         dc.onclose = () => {
-          setStatus((prev) => (prev === 'connecting' || prev === 'ended' ? prev : 'ended'));
+          setEventState((prev) => ({
+            ...prev,
+            status: prev.status === 'connecting' || prev.status === 'ended' ? prev.status : 'ended'
+          }));
         };
 
         const offer = await pc.createOffer();
@@ -382,26 +510,42 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
           throw new Error('Не удалось подготовить WebRTC-соединение.');
         }
 
+        // Single stateless request creates the Live interaction and completes SDP exchange
+        // inside one serverless invocation (safe on multi-instance Vercel).
         const webrtcRes = await globalThis.fetch('/api/live/webrtc', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            interactionId: sessionData.interactionId,
+            ...options,
             sdp: localSdp
           })
         });
 
         if (!webrtcRes.ok) {
-          throw new Error('Не удалось установить голосовое соединение.');
+          throw new Error(errorMessageForStatus(webrtcRes.status));
         }
 
-        const answerData = (await webrtcRes.json()) as { sdp: string; type?: 'answer' };
+        const answerData = (await webrtcRes.json()) as {
+          interactionId: string;
+          maxDurationSec?: number;
+          sdp: string;
+          type?: 'answer';
+        };
+
+        interactionIdRef.current = answerData.interactionId;
+        setInteractionId(answerData.interactionId);
+        const duration =
+          typeof answerData.maxDurationSec === 'number' && answerData.maxDurationSec > 0
+            ? answerData.maxDurationSec
+            : initialMaxDurationSec;
+        setRemainingSec(duration);
+
         await pc.setRemoteDescription({
           type: 'answer',
           sdp: answerData.sdp
         });
 
-        setStatus('listening');
+        setEventState((prev) => ({ ...prev, status: 'listening' }));
         clearTimer();
         timerRef.current = setInterval(() => {
           setRemainingSec((prev) => {
@@ -417,7 +561,6 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
           err instanceof Error && err.message
             ? err.message
             : 'Ошибка при запуске голосового режима.';
-        setError(message);
         cleanupMediaAndPeer();
         const activeId = interactionIdRef.current;
         interactionIdRef.current = null;
@@ -431,7 +574,11 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
             })
             .catch(() => {});
         }
-        setStatus('error');
+        setEventState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: message
+        }));
       }
     },
     [initialMaxDurationSec, handleDataMessage, clearTimer, cleanupMediaAndPeer, stop]
@@ -450,13 +597,10 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
   }, []);
 
   const reset = useCallback(() => {
-    setError(null);
-    setTranscript([]);
+    setEventState(createInitialEventState());
     setInteractionId(null);
-    setReconnectNotice(false);
     setRemainingSec(initialMaxDurationSec);
     setMuted(false);
-    setStatus('idle');
   }, [initialMaxDurationSec]);
 
   useEffect(() => {
@@ -477,13 +621,13 @@ export function useGeminiLive(initialMaxDurationSec: number = 300): UseGeminiLiv
   }, [stop, cleanupMediaAndPeer]);
 
   return {
-    status,
-    error,
+    status: eventState.status,
+    error: eventState.error,
     muted,
     remainingSec,
     interactionId,
-    transcript,
-    reconnectNotice,
+    transcript: eventState.transcript,
+    reconnectNotice: eventState.reconnectNotice,
     remoteAudioRef,
     start,
     stop,

@@ -77,6 +77,7 @@ export interface PracticeScreenProps {
   authEnabled?: boolean;
   userEmail?: string | null;
   showDrafts?: boolean;
+  liveLabEnabled?: boolean;
 }
 
 function formatTimer(seconds: number): string {
@@ -90,7 +91,8 @@ function formatTimer(seconds: number): string {
 export function PracticeScreen({
   authEnabled = false,
   userEmail: _userEmail = null,
-  showDrafts
+  showDrafts,
+  liveLabEnabled = false
 }: PracticeScreenProps) {
   const [isExamModeState, setIsExamModeState] = useState(false);
   const {
@@ -862,6 +864,12 @@ export function PracticeScreen({
                     {t.practice.writeAnswer}
                   </button>
                 )}
+
+                {liveLabEnabled ? (
+                  <a href="/lab/live" className="practice-text-btn t-callout">
+                    {t.practice.liveVoiceBeta}
+                  </a>
+                ) : null}
               </div>
             </>
           )}

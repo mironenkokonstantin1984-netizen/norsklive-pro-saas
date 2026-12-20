@@ -1,5 +1,6 @@
 export const DEFAULT_LIVE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 export const DEFAULT_LIVE_MODEL = 'gemini-live-1';
+export const DEFAULT_LIVE_VOICE = 'Fola';
 export const DEFAULT_LIVE_MAX_DURATION_SEC = 300;
 export const MIN_LIVE_MAX_DURATION_SEC = 60;
 export const MAX_LIVE_MAX_DURATION_SEC = 600;
@@ -25,9 +26,9 @@ export function getLiveMaxDurationSec(): number {
   );
 }
 
-export function getLiveVoice(): string | undefined {
+export function getLiveVoice(): string {
   const raw = process.env.GEMINI_LIVE_VOICE?.trim();
-  return raw && raw.length > 0 ? raw : undefined;
+  return raw && raw.length > 0 ? raw : DEFAULT_LIVE_VOICE;
 }
 
 /** Validates an optional Gemini REST base URL against an explicit HTTPS Google allowlist. */

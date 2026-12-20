@@ -2,11 +2,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import LiveLabClient from '../src/app/lab/live/LiveLabClient';
+import { PracticeScreen } from '../src/components/practice/PracticeScreen';
 
 describe('LiveLabClient UI (/lab/live)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
   afterEach(() => {
     cleanup();
   });
@@ -19,6 +24,8 @@ describe('LiveLabClient UI (/lab/live)', () => {
         maxDurationSec={300}
       />
     );
+
+    expect(screen.getByRole('link', { name: '← Практика' }).getAttribute('href')).toBe('/practice');
 
     const startBtn = screen.getByRole('button', { name: 'Начать звонок' }) as HTMLButtonElement;
     expect(startBtn.disabled).toBe(true);
@@ -41,13 +48,36 @@ describe('LiveLabClient UI (/lab/live)', () => {
     expect(screen.getByRole('button', { name: 'Показать субтитры' })).toBeTruthy();
   });
 
-  it('liveLab.module.css uses var(--token) only without hardcoded hex/rgb or px font-size', () => {
+  it('liveLab.module.css uses var(--token) only without hardcoded hex/rgb or px font-size, and every referenced token exists in tokens.css', () => {
     const cssPath = path.resolve(process.cwd(), 'src/app/lab/live/liveLab.module.css');
+    const tokensPath = path.resolve(process.cwd(), 'src/styles/tokens.css');
     const css = fs.readFileSync(cssPath, 'utf-8');
+    const tokensCss = fs.readFileSync(tokensPath, 'utf-8');
     const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
     expect(stripped.match(/#[0-9a-fA-F]{3,8}\b/g)).toBeNull();
     expect(stripped.match(/\brgba?\([^)]+\)/gi)).toBeNull();
     expect(stripped.match(/font-size:\s*\d+px/gi)).toBeNull();
+
+    const definedTokens = new Set(
+      [...tokensCss.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1])
+    );
+    const referencedTokens = [...stripped.matchAll(/var\(\s*(--[a-z0-9-]+)/gi)].map((m) => m[1]);
+    expect(referencedTokens.length).toBeGreaterThan(0);
+
+    const missing = [...new Set(referencedTokens.filter((tok) => !definedTokens.has(tok)))];
+    expect(missing, `Undefined CSS tokens in liveLab.module.css: ${missing.join(', ')}`).toEqual(
+      []
+    );
+  });
+
+  it('PracticeScreen shows /lab/live link only when liveLabEnabled is true', () => {
+    render(<PracticeScreen authEnabled={false} liveLabEnabled={false} />);
+    expect(screen.queryByRole('link', { name: 'Живой разговор (Beta)' })).toBeNull();
+    cleanup();
+
+    render(<PracticeScreen authEnabled={false} liveLabEnabled={true} />);
+    const liveLink = screen.getByRole('link', { name: 'Живой разговор (Beta)' });
+    expect(liveLink.getAttribute('href')).toBe('/lab/live');
   });
 });

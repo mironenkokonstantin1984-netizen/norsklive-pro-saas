@@ -57,7 +57,7 @@ export interface AppMessages {
     editDate: string;
     setDate: string;
     dateSheetTitle: string;
-    dateSheetField: (placeholder: string) => string;
+    dateSheetField: string;
     transition: (level: TargetCefrLevel) => string;
   };
   firstRun: {
@@ -68,7 +68,7 @@ export interface AppMessages {
     step2Title: string;
     step2LevelLabel: string;
     step2LevelGroupLabel: string;
-    step2DateLabel: (placeholder: string) => string;
+    step2DateLabel: string;
     step2Unknown: string;
     step3Title: string;
     questionCounter: (index: number, total: number) => string;
@@ -225,7 +225,7 @@ export interface AppMessages {
     langLevelGroup: string;
     explanationLang: string;
     targetLevel: string;
-    examDateLabel: (placeholder: string) => string;
+    examDateLabel: string;
     practiceGroup: string;
     autoSendLabel: string;
     voiceGroup: string;
@@ -306,7 +306,7 @@ const MESSAGES_RU: AppMessages = {
     editDate: 'Изменить дату',
     setDate: 'Задать дату экзамена',
     dateSheetTitle: 'Дата экзамена',
-    dateSheetField: (placeholder) => `Дата экзамена (${placeholder})`,
+    dateSheetField: 'Дата экзамена',
     transition: (level) => {
       if (level === 'A2') return 'Начальный → A2';
       if (level === 'B2') return 'B1 → B2';
@@ -321,7 +321,7 @@ const MESSAGES_RU: AppMessages = {
     step2Title: 'Цель и дата экзамена',
     step2LevelLabel: 'Какой уровень нужен?',
     step2LevelGroupLabel: 'Целевой уровень',
-    step2DateLabel: (placeholder) => `Дата экзамена (${placeholder})`,
+    step2DateLabel: 'Дата экзамена',
     step2Unknown: 'Пока не знаю',
     step3Title: 'Знакомство',
     questionCounter: (index, total) => `Вопрос ${index} из ${total}`,
@@ -476,7 +476,7 @@ const MESSAGES_RU: AppMessages = {
     langLevelGroup: 'Язык и уровень',
     explanationLang: 'Язык объяснений',
     targetLevel: 'Целевой уровень',
-    examDateLabel: (placeholder) => `Дата экзамена (${placeholder})`,
+    examDateLabel: 'Дата экзамена',
     practiceGroup: 'Практика',
     autoSendLabel: 'Отправлять сразу после «Готово»',
     voiceGroup: 'Голос',
@@ -557,7 +557,7 @@ const MESSAGES_UK: AppMessages = {
     editDate: 'Змінити дату',
     setDate: 'Задати дату іспиту',
     dateSheetTitle: 'Дата іспиту',
-    dateSheetField: (placeholder) => `Дата іспиту (${placeholder})`,
+    dateSheetField: 'Дата іспиту',
     transition: (level) => {
       if (level === 'A2') return 'Початковий → A2';
       if (level === 'B2') return 'B1 → B2';
@@ -572,7 +572,7 @@ const MESSAGES_UK: AppMessages = {
     step2Title: 'Ціль та дата іспиту',
     step2LevelLabel: 'Який рівень потрібен?',
     step2LevelGroupLabel: 'Цільовий рівень',
-    step2DateLabel: (placeholder) => `Дата іспиту (${placeholder})`,
+    step2DateLabel: 'Дата іспиту',
     step2Unknown: 'Поки не знаю',
     step3Title: 'Знайомство',
     questionCounter: (index, total) => `Питання ${index} із ${total}`,
@@ -728,7 +728,7 @@ const MESSAGES_UK: AppMessages = {
     langLevelGroup: 'Мова та рівень',
     explanationLang: 'Мова пояснень',
     targetLevel: 'Цільовий рівень',
-    examDateLabel: (placeholder) => `Дата іспиту (${placeholder})`,
+    examDateLabel: 'Дата іспиту',
     practiceGroup: 'Практика',
     autoSendLabel: 'Відправляти одразу після «Готово»',
     voiceGroup: 'Голос',
@@ -809,7 +809,7 @@ const MESSAGES_EN: AppMessages = {
     editDate: 'Change date',
     setDate: 'Set exam date',
     dateSheetTitle: 'Exam date',
-    dateSheetField: (placeholder) => `Exam date (${placeholder})`,
+    dateSheetField: 'Exam date',
     transition: (level) => {
       if (level === 'A2') return 'Beginner → A2';
       if (level === 'B2') return 'B1 → B2';
@@ -824,7 +824,7 @@ const MESSAGES_EN: AppMessages = {
     step2Title: 'Target level and exam date',
     step2LevelLabel: 'What level do you need?',
     step2LevelGroupLabel: 'Target level',
-    step2DateLabel: (placeholder) => `Exam date (${placeholder})`,
+    step2DateLabel: 'Exam date',
     step2Unknown: 'Not sure yet',
     step3Title: 'Welcome',
     questionCounter: (index, total) => `Question ${index} of ${total}`,
@@ -980,7 +980,7 @@ const MESSAGES_EN: AppMessages = {
     langLevelGroup: 'Language & Level',
     explanationLang: 'Explanation language',
     targetLevel: 'Target level',
-    examDateLabel: (placeholder) => `Exam date (${placeholder})`,
+    examDateLabel: 'Exam date',
     practiceGroup: 'Practice',
     autoSendLabel: 'Send right after "Done"',
     voiceGroup: 'Voice',

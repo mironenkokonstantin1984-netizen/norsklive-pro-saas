@@ -134,6 +134,23 @@ export function PracticeScreen({
   const chatStreamRef = useRef<HTMLDivElement | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const shouldFocusTextareaRef = useRef(false);
+  const textareaRefCallback = useCallback((node: HTMLTextAreaElement | null) => {
+    textareaRef.current = node;
+    if (node && shouldFocusTextareaRef.current) {
+      shouldFocusTextareaRef.current = false;
+      node.focus();
+    }
+  }, []);
+
+  const openAndFocusTextInput = useCallback(() => {
+    if (textareaRef.current) {
+      textareaRef.current.focus();
+    } else {
+      shouldFocusTextareaRef.current = true;
+    }
+    setShowTextInput(true);
+  }, []);
   const wasRecordingRef = useRef(false);
 
   // Client hydration flag
@@ -191,20 +208,21 @@ export function PracticeScreen({
   }, [state.l1Lang]);
 
   // Speech recognition integration
-  const onTranscriptChange = useCallback((text: string) => {
-    setAnswerText(text);
-    if (text) {
-      setShowTextInput(true);
-      setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 0);
-    }
-  }, []);
+  const onTranscriptChange = useCallback(
+    (text: string) => {
+      setAnswerText(text);
+      if (text) {
+        openAndFocusTextInput();
+      }
+    },
+    [openAndFocusTextInput]
+  );
 
   const onSubmitTranscript = useCallback(
     (transcript: string) => {
       void handleUserSubmission(transcript);
       setAnswerText('');
+      shouldFocusTextareaRef.current = false;
       setShowTextInput(false);
     },
     [handleUserSubmission]
@@ -232,11 +250,8 @@ export function PracticeScreen({
   );
 
   const onUnsupported = useCallback(() => {
-    setShowTextInput(true);
-    setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 0);
-  }, []);
+    openAndFocusTextInput();
+  }, [openAndFocusTextInput]);
 
   const { toggleMic } = useSpeechRecognition({
     inputText: answerText,
@@ -253,13 +268,10 @@ export function PracticeScreen({
   // Focus textarea when recording stops so learner can review
   useEffect(() => {
     if (wasRecordingRef.current && !state.isRecording) {
-      setShowTextInput(true);
-      setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 0);
+      openAndFocusTextInput();
     }
     wasRecordingRef.current = state.isRecording;
-  }, [state.isRecording]);
+  }, [state.isRecording, openAndFocusTextInput]);
 
   // When speech recognition is not supported or mic permission is denied, show text input
   useEffect(() => {
@@ -296,11 +308,8 @@ export function PracticeScreen({
   }, [latestAiReply, isExamModeState, examListenedCount, speakWithOrb]);
 
   const handleOpenTextInput = useCallback(() => {
-    setShowTextInput(true);
-    setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 0);
-  }, []);
+    openAndFocusTextInput();
+  }, [openAndFocusTextInput]);
 
   // Handle submitting learner's response
   const handleSendAnswer = useCallback(() => {
@@ -310,6 +319,7 @@ export function PracticeScreen({
 
     void handleUserSubmission(trimmed);
     setAnswerText('');
+    shouldFocusTextareaRef.current = false;
     setShowTextInput(false);
   }, [answerText, state.isThinking, handleUserSubmission]);
 
@@ -493,11 +503,8 @@ export function PracticeScreen({
     if (latestUserReply?.norsk) {
       setAnswerText(latestUserReply.norsk);
     }
-    setShowTextInput(true);
-    setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 0);
-  }, [latestUserReply]);
+    openAndFocusTextInput();
+  }, [latestUserReply, openAndFocusTextInput]);
 
   const finishSessionAndShowResult = useCallback(() => {
     const feedbacks: CoachFeedback[] = [];
@@ -793,7 +800,7 @@ export function PracticeScreen({
                     {t.practice.answerLabel}
                   </label>
                   <textarea
-                    ref={textareaRef}
+                    ref={textareaRefCallback}
                     id="userSpeechInput"
                     className="practice-answer-input t-body"
                     value={answerText}

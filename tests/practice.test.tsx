@@ -349,4 +349,28 @@ describe('PracticeScreen (/practice, Issue #53)', () => {
     expect(scenario.partnerName).not.toMatch(/Sparringpartner/i);
     expect(scenario.openingLine).toContain('Takk for teksten!');
   });
+
+  it('15. Opening text input focuses synchronously and does not steal focus back via timers', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<PracticeScreen authEnabled={false} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Написать ответ' }));
+
+      const input = container.querySelector('#userSpeechInput') as HTMLTextAreaElement;
+      const sendBtn = container.querySelector('#sendSpeechBtn') as HTMLButtonElement;
+      expect(input).toBeTruthy();
+      expect(sendBtn).toBeTruthy();
+      expect(document.activeElement).toBe(input);
+
+      sendBtn.focus();
+      expect(document.activeElement).toBe(sendBtn);
+
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(document.activeElement).toBe(sendBtn);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

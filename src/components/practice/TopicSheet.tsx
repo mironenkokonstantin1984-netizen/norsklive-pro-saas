@@ -87,9 +87,7 @@ export function TopicSheet({
       setDragOffsetY(0);
       previouslyFocusedElementRef.current = document.activeElement as HTMLElement | null;
       // Focus close button on mount
-      setTimeout(() => {
-        closeBtnRef.current?.focus();
-      }, 0);
+      closeBtnRef.current?.focus();
     } else if (previouslyFocusedElementRef.current) {
       previouslyFocusedElementRef.current.focus();
       previouslyFocusedElementRef.current = null;

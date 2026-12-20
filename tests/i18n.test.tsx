@@ -188,4 +188,16 @@ describe('Stage 2 unified i18n (ru/uk/en), TopicSheet ARIA/swipe, and ResultScre
     expect(screen.getByRole('heading', { name: 'Profile & Settings' })).toBeTruthy();
     expect(screen.getByText('Guest mode')).toBeTruthy();
   });
+
+  it('omits browser-locale-mismatched date format hints from all native date labels', async () => {
+    const { getMessages } = await import('../src/lib/i18n');
+    const formatPattern = /ДД\.ММ|DD\.MM|YYYY|ГГГГ|РРРР/i;
+
+    for (const l1 of ['ru', 'uk', 'en'] as const) {
+      const t = getMessages(l1);
+      expect(t.profile.examDateLabel).not.toMatch(formatPattern);
+      expect(t.pathHome.dateSheetField).not.toMatch(formatPattern);
+      expect(t.firstRun.step2DateLabel).not.toMatch(formatPattern);
+    }
+  });
 });

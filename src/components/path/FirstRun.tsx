@@ -64,12 +64,6 @@ const INTRO_QUESTIONS: QuestionDef[] = [
   }
 ];
 
-export function getLocalizedDatePlaceholder(l1: PathL1 = 'ru'): string {
-  if (l1 === 'uk') return 'ДД.ММ.РРРР';
-  if (l1 === 'en') return 'DD.MM.YYYY';
-  return 'ДД.ММ.ГГГГ';
-}
-
 export function FirstRun({
   initialPrefs,
   initialStep = 1,
@@ -433,7 +427,7 @@ export function FirstRun({
             </div>
 
             <label className="path-exam-field t-caption" htmlFor="firstRunExamDate">
-              <span>{t.firstRun.step2DateLabel(getLocalizedDatePlaceholder(l1))}</span>
+              <span>{t.firstRun.step2DateLabel}</span>
               <input
                 id="firstRunExamDate"
                 type="date"

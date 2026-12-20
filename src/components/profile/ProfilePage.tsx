@@ -19,7 +19,6 @@ import {
 } from '../../lib/prefs';
 import { applyDocumentLang } from '../../lib/documentLang';
 import { getMessages } from '../../lib/i18n';
-import { getLocalizedDatePlaceholder } from '../path/FirstRun';
 import { chooseVoice, speakNorwegian } from '../../lib/speech';
 import { useNorwegianVoices } from '../../lib/useNorwegianVoices';
 
@@ -253,7 +252,7 @@ export function ProfilePage({
             {/* Exam date */}
             <div className="profile-setting-row profile-date-row">
               <label htmlFor="examDateInput" className="profile-setting-label t-body">
-                {t.profile.examDateLabel(getLocalizedDatePlaceholder(l1))}
+                {t.profile.examDateLabel}
               </label>
               <div className="profile-date-input-wrap">
                 <input

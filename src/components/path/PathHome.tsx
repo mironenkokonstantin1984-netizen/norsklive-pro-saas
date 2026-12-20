@@ -21,7 +21,7 @@ import {
   readWordsProgress
 } from '../../lib/words/progress';
 import { Nora } from '../companion/Nora';
-import { FirstRun, getLocalizedDatePlaceholder } from './FirstRun';
+import { FirstRun } from './FirstRun';
 import { TopicSheet, getLocalizedTopicTitle } from '../practice/TopicSheet';
 import './path.css';
 
@@ -395,7 +395,7 @@ export function PathHome({
               </button>
             </div>
             <label className="path-exam-field t-caption" htmlFor="dateSheetInput">
-              <span>{t.pathHome.dateSheetField(getLocalizedDatePlaceholder(l1))}</span>
+              <span>{t.pathHome.dateSheetField}</span>
               <input
                 id="dateSheetInput"
                 type="date"

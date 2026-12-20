@@ -6,7 +6,9 @@ import {
   DEFAULT_PATH_PREFS,
   readPathPrefs,
   writePathPrefs,
-  type PathPrefs
+  type PathL1,
+  type PathPrefs,
+  type TargetCefrLevel
 } from '../../lib/path/storage';
 import {
   DEFAULT_PRACTICE_PREFS,
@@ -16,6 +18,8 @@ import {
   type PracticePrefs
 } from '../../lib/prefs';
 import { applyDocumentLang } from '../../lib/documentLang';
+import { getMessages } from '../../lib/i18n';
+import { getLocalizedDatePlaceholder } from '../path/FirstRun';
 import { chooseVoice, speakNorwegian } from '../../lib/speech';
 import { useNorwegianVoices } from '../../lib/useNorwegianVoices';
 
@@ -41,7 +45,56 @@ export function ProfilePage({
     const loadedPractice = loadPracticePrefs();
     setPracticePrefs(loadedPractice);
     applyPracticePrefsToDocument(loadedPractice);
-  }, []);
+
+    if (!authEnabled || !userEmail || typeof globalThis.fetch !== 'function') {
+      return;
+    }
+
+    let cancelled = false;
+    globalThis
+      .fetch('/api/profile')
+      .then(async (res) => {
+        if (!res || res.status !== 200 || cancelled) return;
+        const remote = (await res.json()) as {
+          l1?: unknown;
+          targetLevel?: unknown;
+          examDate?: unknown;
+        };
+        const patch: Partial<PathPrefs> = {};
+        if (remote.l1 === 'ru' || remote.l1 === 'uk' || remote.l1 === 'en') {
+          patch.l1 = remote.l1 as PathL1;
+        }
+        if (
+          remote.targetLevel === 'A2' ||
+          remote.targetLevel === 'B1' ||
+          remote.targetLevel === 'B2'
+        ) {
+          patch.targetLevel = remote.targetLevel as TargetCefrLevel;
+        }
+        if (typeof remote.examDate === 'string') {
+          patch.examDate = remote.examDate;
+        } else if (remote.examDate === null) {
+          patch.examDate = undefined;
+        }
+        if (Object.keys(patch).length === 0 || cancelled) return;
+
+        setPathPrefs((prev) => {
+          const next = { ...prev, ...patch };
+          writePathPrefs(next);
+          if (patch.l1) {
+            applyDocumentLang(patch.l1);
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Best-effort profile sync; keep local preferences on network failure.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authEnabled, userEmail]);
 
   const handleUpdatePath = useCallback(
     (patch: Partial<PathPrefs>) => {
@@ -53,8 +106,33 @@ export function ProfilePage({
         }
         return next;
       });
+
+      if (!authEnabled || !userEmail || typeof globalThis.fetch !== 'function') {
+        return;
+      }
+
+      const apiPatch: {
+        l1?: PathL1;
+        targetLevel?: TargetCefrLevel;
+        examDate?: string | null;
+      } = {};
+      if ('l1' in patch && patch.l1) apiPatch.l1 = patch.l1;
+      if ('targetLevel' in patch && patch.targetLevel) apiPatch.targetLevel = patch.targetLevel;
+      if ('examDate' in patch) apiPatch.examDate = patch.examDate ? patch.examDate : null;
+
+      if (Object.keys(apiPatch).length > 0) {
+        void globalThis
+          .fetch('/api/profile', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(apiPatch)
+          })
+          .catch(() => {
+            // Best-effort profile persistence.
+          });
+      }
     },
-    []
+    [authEnabled, userEmail]
   );
 
   const handleUpdatePractice = useCallback(
@@ -69,37 +147,34 @@ export function ProfilePage({
     []
   );
 
-  const l1 = pathPrefs.l1 || 'ru';
+  const l1: PathL1 = pathPrefs.l1 || 'ru';
+  const t = getMessages(l1);
 
   return (
     <div className="profile-page" data-testid="profilePage">
       <div className="profile-column">
         {/* HEADER */}
         <header className="profile-header">
-          <a href="/" className="profile-back-btn" aria-label="Назад">
+          <a href="/" className="profile-back-btn" aria-label={t.common.back}>
             ‹
           </a>
-          <h1 className="profile-header-title t-title">
-            {l1 === 'uk' ? 'Профіль та налаштування' : l1 === 'en' ? 'Profile & Settings' : 'Профиль и настройки'}
-          </h1>
+          <h1 className="profile-header-title t-title">{t.profile.title}</h1>
         </header>
 
         <main className="profile-content">
           {/* GROUP 1: Язык и уровень */}
           <section className="profile-group" aria-labelledby="langLevelGroupHeading">
             <h2 id="langLevelGroupHeading" className="profile-group-heading t-callout">
-              {l1 === 'uk' ? 'Мова та рівень' : l1 === 'en' ? 'Language & Level' : 'Язык и уровень'}
+              {t.profile.langLevelGroup}
             </h2>
 
             {/* Language of explanations */}
             <div className="profile-setting-row">
-              <span className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Мова пояснень' : l1 === 'en' ? 'Explanation language' : 'Язык объяснений'}
-              </span>
+              <span className="profile-setting-label t-body">{t.profile.explanationLang}</span>
               <div
                 className="profile-segmented-control"
                 role="radiogroup"
-                aria-label={l1 === 'uk' ? 'Мова пояснень' : l1 === 'en' ? 'Explanation language' : 'Язык объяснений'}
+                aria-label={t.profile.explanationLang}
               >
                 <button
                   type="button"
@@ -136,13 +211,11 @@ export function ProfilePage({
 
             {/* Target level */}
             <div className="profile-setting-row">
-              <span className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Цільовий рівень' : l1 === 'en' ? 'Target level' : 'Целевой уровень'}
-              </span>
+              <span className="profile-setting-label t-body">{t.profile.targetLevel}</span>
               <div
                 className="profile-segmented-control"
                 role="radiogroup"
-                aria-label={l1 === 'uk' ? 'Цільовий рівень' : l1 === 'en' ? 'Target level' : 'Целевой уровень'}
+                aria-label={t.profile.targetLevel}
               >
                 <button
                   type="button"
@@ -180,11 +253,7 @@ export function ProfilePage({
             {/* Exam date */}
             <div className="profile-setting-row profile-date-row">
               <label htmlFor="examDateInput" className="profile-setting-label t-body">
-                {l1 === 'uk'
-                  ? 'Дата іспиту (ДД.ММ.РРРР)'
-                  : l1 === 'en'
-                    ? 'Exam date (DD.MM.YYYY)'
-                    : 'Дата экзамена (ДД.ММ.ГГГГ)'}
+                {t.profile.examDateLabel(getLocalizedDatePlaceholder(l1))}
               </label>
               <div className="profile-date-input-wrap">
                 <input
@@ -200,7 +269,7 @@ export function ProfilePage({
                     className="btn-text profile-clear-date-btn t-caption"
                     onClick={() => handleUpdatePath({ examDate: '' })}
                   >
-                    {l1 === 'uk' ? 'Очистити' : l1 === 'en' ? 'Clear' : 'Очистить'}
+                    {t.common.clear}
                   </button>
                 ) : null}
               </div>
@@ -210,16 +279,12 @@ export function ProfilePage({
           {/* GROUP 2: Практика */}
           <section className="profile-group" aria-labelledby="practiceGroupHeading">
             <h2 id="practiceGroupHeading" className="profile-group-heading t-callout">
-              {l1 === 'uk' ? 'Практика' : l1 === 'en' ? 'Practice' : 'Практика'}
+              {t.profile.practiceGroup}
             </h2>
 
             <div className="profile-setting-row profile-switch-row">
               <span id="autoSendSwitchLabel" className="profile-setting-label t-body">
-                {l1 === 'uk'
-                  ? 'Відправляти одразу після «Готово»'
-                  : l1 === 'en'
-                    ? 'Send right after "Done"'
-                    : 'Отправлять сразу после «Готово»'}
+                {t.profile.autoSendLabel}
               </span>
               <button
                 type="button"
@@ -234,9 +299,7 @@ export function ProfilePage({
                   <span className="profile-switch-thumb" />
                 </span>
                 <span className="t-caption">
-                  {practicePrefs.autoSend
-                    ? l1 === 'uk' ? 'Увімк' : l1 === 'en' ? 'On' : 'Вкл'
-                    : l1 === 'uk' ? 'Вимк' : l1 === 'en' ? 'Off' : 'Выкл'}
+                  {practicePrefs.autoSend ? t.common.on : t.common.off}
                 </span>
               </button>
             </div>
@@ -245,34 +308,30 @@ export function ProfilePage({
           {/* GROUP 3: Голос */}
           <section className="profile-group" aria-labelledby="voiceGroupHeading">
             <h2 id="voiceGroupHeading" className="profile-group-heading t-callout">
-              {l1 === 'uk' ? 'Голос' : l1 === 'en' ? 'Voice' : 'Голос'}
+              {t.profile.voiceGroup}
             </h2>
 
             {/* Voice row */}
             <div className="profile-setting-row" id="voiceRow">
               <span className="profile-setting-label t-body" id="voiceLabel">
-                {l1 === 'uk' ? 'Голос екзаменатора' : l1 === 'en' ? 'Examiner voice' : 'Голос экзаменатора'}
+                {t.profile.examinerVoice}
               </span>
 
               {voice.status === 'none' ? (
-                <p className="t-caption">
-                  {l1 === 'uk'
-                    ? 'Норвезький голос не знайдено на цьому пристрої.'
-                    : l1 === 'en'
-                      ? 'No Norwegian voice found on this device.'
-                      : 'Норвежский голос не найден на этом устройстве.'}
-                </p>
+                <p className="t-caption">{t.profile.noVoiceFound}</p>
               ) : voice.status === 'loading' ? (
-                <p className="t-caption">
-                  {l1 === 'uk' ? 'Шукаємо голоси…' : l1 === 'en' ? 'Searching voices…' : 'Ищем голоса…'}
-                </p>
+                <p className="t-caption">{t.profile.searchingVoices}</p>
               ) : (
                 <div className="profile-voice-controls">
                   <p className="t-caption" id="voiceCurrent">
                     {voice.selectedName}
                   </p>
                   {voice.voices.length > 1 ? (
-                    <div className="profile-voice-options" role="radiogroup" aria-labelledby="voiceLabel">
+                    <div
+                      className="profile-voice-options"
+                      role="radiogroup"
+                      aria-labelledby="voiceLabel"
+                    >
                       {voice.voices.map((v) => (
                         <button
                           key={v.name}
@@ -297,7 +356,7 @@ export function ProfilePage({
                       })
                     }
                   >
-                    {l1 === 'uk' ? 'Перевірити голос' : l1 === 'en' ? 'Test voice' : 'Проверить голос'}
+                    {t.profile.testVoice}
                   </button>
                 </div>
               )}
@@ -305,13 +364,11 @@ export function ProfilePage({
 
             {/* Tempo 0.8 / 1.0 */}
             <div className="profile-setting-row">
-              <span className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Темп мови екзаменатора' : l1 === 'en' ? 'Examiner speech tempo' : 'Темп речи экзаменатора'}
-              </span>
+              <span className="profile-setting-label t-body">{t.profile.speechTempo}</span>
               <div
                 className="profile-segmented-control"
                 role="radiogroup"
-                aria-label={l1 === 'uk' ? 'Темп мови екзаменатора' : l1 === 'en' ? 'Examiner speech tempo' : 'Темп речи экзаменатора'}
+                aria-label={t.profile.speechTempo}
               >
                 <button
                   type="button"
@@ -339,7 +396,7 @@ export function ProfilePage({
             {/* Examiner subtitles */}
             <div className="profile-setting-row profile-switch-row">
               <span id="subtitlesSwitchLabel" className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Субтитри екзаменатора' : l1 === 'en' ? 'Examiner subtitles' : 'Субтитры экзаменатора'}
+                {t.profile.subtitlesLabel}
               </span>
               <button
                 type="button"
@@ -354,9 +411,7 @@ export function ProfilePage({
                   <span className="profile-switch-thumb" />
                 </span>
                 <span className="t-caption">
-                  {practicePrefs.subtitles
-                    ? l1 === 'uk' ? 'Увімк' : l1 === 'en' ? 'On' : 'Вкл'
-                    : l1 === 'uk' ? 'Вимк' : l1 === 'en' ? 'Off' : 'Выкл'}
+                  {practicePrefs.subtitles ? t.common.on : t.common.off}
                 </span>
               </button>
             </div>
@@ -365,18 +420,16 @@ export function ProfilePage({
           {/* GROUP 4: Вид */}
           <section className="profile-group" aria-labelledby="viewGroupHeading">
             <h2 id="viewGroupHeading" className="profile-group-heading t-callout">
-              {l1 === 'uk' ? 'Вигляд' : l1 === 'en' ? 'Appearance' : 'Вид'}
+              {t.profile.appearanceGroup}
             </h2>
 
             {/* Text size (3 steps) */}
             <div className="profile-setting-row">
-              <span className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Розмір тексту' : l1 === 'en' ? 'Text size' : 'Размер текста'}
-              </span>
+              <span className="profile-setting-label t-body">{t.profile.textSize}</span>
               <div
                 className="profile-segmented-control"
                 role="radiogroup"
-                aria-label={l1 === 'uk' ? 'Розмір тексту' : l1 === 'en' ? 'Text size' : 'Размер текста'}
+                aria-label={t.profile.textSize}
               >
                 <button
                   type="button"
@@ -386,7 +439,7 @@ export function ProfilePage({
                   className={`profile-seg-btn t-callout ${practicePrefs.textSize === 'sm' ? 'is-active' : ''}`}
                   onClick={() => handleUpdatePractice({ textSize: 'sm' })}
                 >
-                  {l1 === 'uk' ? 'Стандартний' : l1 === 'en' ? 'Standard' : 'Стандартный'}
+                  {t.profile.sizeSm}
                 </button>
                 <button
                   type="button"
@@ -396,7 +449,7 @@ export function ProfilePage({
                   className={`profile-seg-btn t-callout ${practicePrefs.textSize === 'md' ? 'is-active' : ''}`}
                   onClick={() => handleUpdatePractice({ textSize: 'md' })}
                 >
-                  {l1 === 'uk' ? 'Великий' : l1 === 'en' ? 'Large' : 'Крупный'}
+                  {t.profile.sizeMd}
                 </button>
                 <button
                   type="button"
@@ -406,7 +459,7 @@ export function ProfilePage({
                   className={`profile-seg-btn t-callout ${practicePrefs.textSize === 'lg' ? 'is-active' : ''}`}
                   onClick={() => handleUpdatePractice({ textSize: 'lg' })}
                 >
-                  {l1 === 'uk' ? 'Дуже великий' : l1 === 'en' ? 'Extra large' : 'Очень крупный'}
+                  {t.profile.sizeLg}
                 </button>
               </div>
             </div>
@@ -414,7 +467,7 @@ export function ProfilePage({
             {/* Increased contrast */}
             <div className="profile-setting-row profile-switch-row">
               <span id="contrastSwitchLabel" className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Підвищений контраст' : l1 === 'en' ? 'High contrast' : 'Повышенный контраст'}
+                {t.profile.contrastLabel}
               </span>
               <button
                 type="button"
@@ -429,22 +482,18 @@ export function ProfilePage({
                   <span className="profile-switch-thumb" />
                 </span>
                 <span className="t-caption">
-                  {practicePrefs.contrast
-                    ? l1 === 'uk' ? 'Увімк' : l1 === 'en' ? 'On' : 'Вкл'
-                    : l1 === 'uk' ? 'Вимк' : l1 === 'en' ? 'Off' : 'Выкл'}
+                  {practicePrefs.contrast ? t.common.on : t.common.off}
                 </span>
               </button>
             </div>
 
             {/* Theme (light, dark, system) */}
             <div className="profile-setting-row">
-              <span className="profile-setting-label t-body">
-                {l1 === 'uk' ? 'Тема оформлення' : l1 === 'en' ? 'Theme' : 'Тема оформления'}
-              </span>
+              <span className="profile-setting-label t-body">{t.profile.themeLabel}</span>
               <div
                 className="profile-segmented-control"
                 role="radiogroup"
-                aria-label={l1 === 'uk' ? 'Тема оформлення' : l1 === 'en' ? 'Theme' : 'Тема оформления'}
+                aria-label={t.profile.themeLabel}
               >
                 <button
                   type="button"
@@ -454,7 +503,7 @@ export function ProfilePage({
                   className={`profile-seg-btn t-callout ${practicePrefs.theme === 'light' ? 'is-active' : ''}`}
                   onClick={() => handleUpdatePractice({ theme: 'light' })}
                 >
-                  {l1 === 'uk' ? 'Світла' : l1 === 'en' ? 'Light' : 'Светлая'}
+                  {t.profile.themeLight}
                 </button>
                 <button
                   type="button"
@@ -464,7 +513,7 @@ export function ProfilePage({
                   className={`profile-seg-btn t-callout ${practicePrefs.theme === 'dark' ? 'is-active' : ''}`}
                   onClick={() => handleUpdatePractice({ theme: 'dark' })}
                 >
-                  {l1 === 'uk' ? 'Темна' : l1 === 'en' ? 'Dark' : 'Тёмная'}
+                  {t.profile.themeDark}
                 </button>
                 <button
                   type="button"
@@ -474,7 +523,7 @@ export function ProfilePage({
                   className={`profile-seg-btn t-callout ${!practicePrefs.theme || practicePrefs.theme === 'system' ? 'is-active' : ''}`}
                   onClick={() => handleUpdatePractice({ theme: 'system' })}
                 >
-                  {l1 === 'uk' ? 'Системна' : l1 === 'en' ? 'System' : 'Системная'}
+                  {t.profile.themeSystem}
                 </button>
               </div>
             </div>
@@ -483,20 +532,18 @@ export function ProfilePage({
           {/* GROUP 5: Аккаунт */}
           <section className="profile-group" aria-labelledby="accountGroupHeading">
             <h2 id="accountGroupHeading" className="profile-group-heading t-callout">
-              {l1 === 'uk' ? 'Акаунт' : l1 === 'en' ? 'Account' : 'Аккаунт'}
+              {t.profile.accountGroup}
             </h2>
 
             <div className="profile-setting-row profile-account-row">
               <div className="profile-account-info">
-                <span className="profile-setting-label t-body">
-                  {l1 === 'uk' ? 'Електронна пошта' : l1 === 'en' ? 'Email' : 'Электронная почта'}
-                </span>
+                <span className="profile-setting-label t-body">{t.profile.emailLabel}</span>
                 <span className="profile-account-value t-caption">
                   {authEnabled && userEmail
                     ? userEmail
                     : authEnabled
-                      ? l1 === 'uk' ? 'Не ввійшли' : l1 === 'en' ? 'Not signed in' : 'Не выполнен вход'
-                      : l1 === 'uk' ? 'Гостьовий режим' : l1 === 'en' ? 'Guest mode' : 'Гостевой режим'}
+                      ? t.profile.notSignedIn
+                      : t.profile.guestMode}
                 </span>
               </div>
 
@@ -504,12 +551,12 @@ export function ProfilePage({
                 userEmail ? (
                   <form method="post" action="/auth/signout">
                     <button type="submit" className="btn-outline profile-action-btn t-callout">
-                      {l1 === 'uk' ? 'Вийти' : l1 === 'en' ? 'Sign out' : 'Выйти'}
+                      {t.common.signOut}
                     </button>
                   </form>
                 ) : (
                   <a href="/login" className="btn-outline profile-action-btn t-callout">
-                    {l1 === 'uk' ? 'Увійти' : l1 === 'en' ? 'Sign in' : 'Войти'}
+                    {t.common.signIn}
                   </a>
                 )
               ) : null}
@@ -522,11 +569,7 @@ export function ProfilePage({
                 aria-disabled="true"
                 className="btn-text profile-delete-btn t-callout"
               >
-                {l1 === 'uk'
-                  ? 'Видалити акаунт (Скоро)'
-                  : l1 === 'en'
-                    ? 'Delete account (Soon)'
-                    : 'Удалить аккаунт (Скоро)'}
+                {t.profile.deleteSoon}
               </button>
             </div>
           </section>

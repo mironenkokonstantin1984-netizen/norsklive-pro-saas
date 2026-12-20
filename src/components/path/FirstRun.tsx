@@ -22,6 +22,7 @@ import {
 } from '../../lib/path/storage';
 import { speakNorwegian } from '../../lib/speech';
 import { applyDocumentLang } from '../../lib/documentLang';
+import { getMessages } from '../../lib/i18n';
 import '../practice/practice.css';
 
 export interface FirstRunProps {
@@ -320,6 +321,7 @@ export function FirstRun({
     }
   };
 
+  const t = getMessages(l1);
   const currentQ = INTRO_QUESTIONS[qIndex];
 
   return (
@@ -333,14 +335,14 @@ export function FirstRun({
       <div className="firstrun-sheet" ref={dialogRef}>
         <div className="firstrun-top-row">
           <span className="firstrun-progress t-caption">
-            {step <= 3 ? `${step} из 3` : '3 из 3'}
+            {t.firstRun.progressStep(step <= 3 ? step : 3, 3)}
           </span>
           <button
             type="button"
             className="btn-text firstrun-skip-btn t-callout"
             onClick={handleSkip}
           >
-            Пропустить
+            {t.common.skip}
           </button>
         </div>
 
@@ -349,24 +351,18 @@ export function FirstRun({
           <div className="firstrun-step">
             <div className="firstrun-nora firstrun-nora-step1">
               <Nora state="idle" size="md" />
-              <p className="firstrun-greeting t-body">
-                {l1 === 'uk'
-                  ? 'Привіт, я Нора. Три коротких запитання, і почнемо.'
-                  : l1 === 'en'
-                    ? "Hi, I'm Nora. Three quick questions, and we'll begin."
-                    : 'Привет, я Нора. Три коротких вопроса, и начнём.'}
-              </p>
+              <p className="firstrun-greeting t-body">{t.firstRun.greeting}</p>
             </div>
 
             <h2 id="firstRunQuestionTitle" className="firstrun-title t-title">
-              {l1 === 'uk'
-                ? 'Якою мовою пояснювати?'
-                : l1 === 'en'
-                  ? 'Which language for explanations?'
-                  : 'На каком языке объяснять?'}
+              {t.firstRun.step1Title}
             </h2>
 
-            <div className="firstrun-segmented" role="group" aria-label="Язык объяснений">
+            <div
+              className="firstrun-segmented"
+              role="group"
+              aria-label={t.firstRun.step1GroupLabel}
+            >
               {(
                 [
                   { code: 'ru', label: 'Русский' },
@@ -394,7 +390,7 @@ export function FirstRun({
                 className="btn-primary firstrun-primary-btn t-callout"
                 onClick={handleStep1Next}
               >
-                {l1 === 'uk' ? 'Далі' : l1 === 'en' ? 'Next' : 'Дальше'}
+                {t.common.next}
               </button>
             </div>
           </div>
@@ -408,22 +404,18 @@ export function FirstRun({
             </div>
 
             <h2 id="firstRunQuestionTitle" className="firstrun-title t-title">
-              {l1 === 'uk'
-                ? 'Ціль та дата іспиту'
-                : l1 === 'en'
-                  ? 'Target level and exam date'
-                  : 'Цель и дата экзамена'}
+              {t.firstRun.step2Title}
             </h2>
 
             <div className="firstrun-field-group">
               <span className="firstrun-field-label t-caption">
-                {l1 === 'uk'
-                  ? 'Який рівень потрібен?'
-                  : l1 === 'en'
-                    ? 'What level do you need?'
-                    : 'Какой уровень нужен?'}
+                {t.firstRun.step2LevelLabel}
               </span>
-              <div className="firstrun-segmented" role="group" aria-label="Целевой уровень">
+              <div
+                className="firstrun-segmented"
+                role="group"
+                aria-label={t.firstRun.step2LevelGroupLabel}
+              >
                 {(['A2', 'B1', 'B2'] as const).map((lvl) => (
                   <button
                     key={lvl}
@@ -441,7 +433,7 @@ export function FirstRun({
             </div>
 
             <label className="path-exam-field t-caption" htmlFor="firstRunExamDate">
-              <span>{`Дата экзамена (${getLocalizedDatePlaceholder(l1)})`}</span>
+              <span>{t.firstRun.step2DateLabel(getLocalizedDatePlaceholder(l1))}</span>
               <input
                 id="firstRunExamDate"
                 type="date"
@@ -457,14 +449,14 @@ export function FirstRun({
                 className="btn-text firstrun-secondary-btn t-callout"
                 onClick={handleDateUnknown}
               >
-                {l1 === 'uk' ? 'Поки не знаю' : l1 === 'en' ? 'Not sure yet' : 'Пока не знаю'}
+                {t.firstRun.step2Unknown}
               </button>
               <button
                 type="button"
                 className="btn-primary firstrun-primary-btn t-callout"
                 onClick={handleStep2Next}
               >
-                {l1 === 'uk' ? 'Далі' : l1 === 'en' ? 'Next' : 'Дальше'}
+                {t.common.next}
               </button>
             </div>
           </div>
@@ -490,15 +482,17 @@ export function FirstRun({
 
             <div className="firstrun-step-header">
               <h2 id="firstRunQuestionTitle" className="firstrun-title t-title">
-                {l1 === 'uk' ? 'Знайомство' : l1 === 'en' ? 'Welcome' : 'Знакомство'}
+                {t.firstRun.step3Title}
               </h2>
               <span className="firstrun-question-counter t-caption">
-                {`Вопрос ${qIndex + 1} из ${INTRO_QUESTIONS.length}`}
+                {t.firstRun.questionCounter(qIndex + 1, INTRO_QUESTIONS.length)}
               </span>
             </div>
 
             <div className="firstrun-speech-card">
-              <p className="firstrun-question-norsk t-speech">«{currentQ.norsk}»</p>
+              <p className="firstrun-question-norsk t-speech" lang="nb">
+                «{currentQ.norsk}»
+              </p>
               <p className="firstrun-question-translation t-caption">
                 {currentQ.translations[l1]}
               </p>
@@ -507,7 +501,7 @@ export function FirstRun({
                 className="btn-text firstrun-listen-btn t-callout"
                 onClick={handleSpeakQuestion}
               >
-                Слушать
+                {t.common.listen}
               </button>
             </div>
 
@@ -521,7 +515,7 @@ export function FirstRun({
                       className={`practice-mic-button ${isRecording ? 'is-recording' : ''}`}
                       onClick={toggleMic}
                       disabled={isEvaluating}
-                      aria-label={isRecording ? 'Готово' : 'Говорить'}
+                      aria-label={isRecording ? t.firstRun.done : t.firstRun.speak}
                       aria-pressed={isRecording}
                     >
                       {isRecording ? (
@@ -531,7 +525,7 @@ export function FirstRun({
                       )}
                     </button>
                     <span className="firstrun-mic-label t-callout">
-                      {isRecording ? 'Готово' : 'Говорить'}
+                      {isRecording ? t.firstRun.done : t.firstRun.speak}
                     </span>
                     {(isRecording ? MIC_RECORDING_HINT : micStatusText) ? (
                       <span className="firstrun-mic-status t-caption">
@@ -550,12 +544,13 @@ export function FirstRun({
                 {!isSpeechSupported || showTextInput ? (
                   <div className="firstrun-answer-block">
                     <label className="sr-only" htmlFor="firstRunAnswerInput">
-                      Ваш ответ
+                      {t.firstRun.answerLabel}
                     </label>
                     <input
                       id="firstRunAnswerInput"
                       type="text"
                       className="firstrun-answer-input t-body"
+                      lang="nb"
                       placeholder={
                         qIndex === 0
                           ? 'Jeg heter ...'
@@ -579,7 +574,7 @@ export function FirstRun({
                       disabled={!answerInput.trim() || isEvaluating}
                       onClick={() => void handleSubmitAnswer()}
                     >
-                      {isEvaluating ? 'Проверяем...' : 'Ответить'}
+                      {isEvaluating ? t.firstRun.evaluating : t.firstRun.submit}
                     </button>
                   </div>
                 ) : (
@@ -588,7 +583,7 @@ export function FirstRun({
                     className="btn-text firstrun-text-toggle-btn t-callout"
                     onClick={() => setShowTextInput(true)}
                   >
-                    Написать ответ
+                    {t.firstRun.writeAnswer}
                   </button>
                 )}
               </div>
@@ -597,7 +592,7 @@ export function FirstRun({
                 className="practice-feedback-card firstrun-feedback-calm"
                 data-testid="introFeedbackCard"
                 role="region"
-                aria-label="Разбор ответа"
+                aria-label={t.firstRun.feedbackRegionLabel}
               >
                 <div className="practice-feedback-header">
                   <CheckCircle2
@@ -606,28 +601,18 @@ export function FirstRun({
                     aria-hidden="true"
                   />
                   <span className="practice-feedback-title t-callout">
-                    {l1 === 'uk'
-                      ? 'Відповідь прийнято'
-                      : l1 === 'en'
-                        ? 'Answer accepted'
-                        : 'Ответ принят'}
+                    {t.firstRun.coachDownTitle}
                   </span>
                 </div>
-                <p className="practice-feedback-praise t-body">
-                  {l1 === 'uk'
-                    ? 'Відповідь прийнято. Розбір покажемо, коли сервіс перевірки буде доступний.'
-                    : l1 === 'en'
-                      ? 'Answer accepted. Feedback will be shown when the checking service is available.'
-                      : 'Ответ принят. Разбор покажем, когда сервис проверки будет доступен.'}
-                </p>
+                <p className="practice-feedback-praise t-body">{t.firstRun.coachDownBody}</p>
                 <div className="practice-feedback-actions">
                   <button
                     type="button"
                     className="practice-filled-btn t-callout"
                     onClick={handleNextQuestion}
-                    aria-label="Дальше"
+                    aria-label={t.common.next}
                   >
-                    Дальше
+                    {t.common.next}
                   </button>
                 </div>
               </div>
@@ -636,6 +621,7 @@ export function FirstRun({
                 <FeedbackCard
                   feedback={coachFeedback}
                   learnerText={submittedAnswer}
+                  l1={l1}
                   onNext={handleNextQuestion}
                   onRepeat={handleRepeatAnswer}
                   onSpeak={(text) => {
@@ -655,54 +641,29 @@ export function FirstRun({
             </div>
 
             <h2 id="firstRunQuestionTitle" className="firstrun-title t-title">
-              {l1 === 'uk' ? 'Чудовий початок!' : l1 === 'en' ? 'Great start!' : 'Отличное начало!'}
+              {t.firstRun.step4Title}
             </h2>
 
-            <p className="firstrun-summary-subtitle t-body">
-              {l1 === 'uk'
-                ? 'Ви сказали три фрази'
-                : l1 === 'en'
-                  ? 'You spoke three phrases'
-                  : 'Вы сказали три фразы'}
-            </p>
+            <p className="firstrun-summary-subtitle t-body">{t.firstRun.step4Subtitle}</p>
 
             <ul className="firstrun-summary-list t-body">
               {answersResult.filter((a) => a.status === 'ok').length === 3 && (
-                <li className="firstrun-summary-item">
-                  {l1 === 'uk'
-                    ? 'Усі 3 відповіді прийнято без зауважень'
-                    : l1 === 'en'
-                      ? 'All 3 answers accepted without errors'
-                      : 'Все 3 ответа приняты без замечаний'}
-                </li>
+                <li className="firstrun-summary-item">{t.firstRun.allOk}</li>
               )}
               {answersResult.filter((a) => a.status === 'ok').length > 0 &&
                 answersResult.filter((a) => a.status === 'ok').length < 3 && (
                   <li className="firstrun-summary-item">
-                    {l1 === 'uk'
-                      ? `${answersResult.filter((a) => a.status === 'ok').length} із 3 відповідей прийнято без зауважень`
-                      : l1 === 'en'
-                        ? `${answersResult.filter((a) => a.status === 'ok').length} of 3 answers accepted without remarks`
-                        : `${answersResult.filter((a) => a.status === 'ok').length} из 3 ответов приняты без замечаний`}
+                    {t.firstRun.someOk(
+                      answersResult.filter((a) => a.status === 'ok').length,
+                      3
+                    )}
                   </li>
                 )}
               {answersResult.some((a) => a.status === 'has_errors') && (
-                <li className="firstrun-summary-item">
-                  {l1 === 'uk'
-                    ? 'Помилки розібрано, ви готові до практики'
-                    : l1 === 'en'
-                      ? 'Errors reviewed, ready for practice'
-                      : 'Ошибки разобраны, вы готовы к практике'}
-                </li>
+                <li className="firstrun-summary-item">{t.firstRun.errorsReviewed}</li>
               )}
               {answersResult.some((a) => a.status === 'unavailable') && (
-                <li className="firstrun-summary-item">
-                  {l1 === 'uk'
-                    ? 'Відповіді збережено для перевірки'
-                    : l1 === 'en'
-                      ? 'Answers saved for review'
-                      : 'Ответы сохранены для проверки'}
-                </li>
+                <li className="firstrun-summary-item">{t.firstRun.savedForReview}</li>
               )}
             </ul>
 
@@ -712,7 +673,7 @@ export function FirstRun({
                 className="btn-primary firstrun-primary-btn t-callout"
                 onClick={handleFinish}
               >
-                Перейти на главную
+                {t.firstRun.goHome}
               </button>
             </div>
           </div>

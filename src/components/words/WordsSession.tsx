@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ArrowLeft, Volume2 } from 'lucide-react';
 import { readPathPrefs, type PathL1 } from '../../lib/path/storage';
+import { getMessages } from '../../lib/i18n';
 import { speakNorwegian } from '../../lib/speech';
 import { DRAFT_WORD_LABEL } from '../../lib/words/catalog';
 import type { WordItem } from '../../lib/words/schema';
@@ -114,7 +115,6 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
 
   const currentEntry = queue[currentIndex] ?? null;
 
-
   const resetCardInteractionState = () => {
     setStage2Revealed(false);
     setTypedInput('');
@@ -132,6 +132,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
     return null;
   }
 
+  const t = getMessages(l1);
   const totalCatalogCount = catalog.length;
   const knownTotalCount = countKnownWords(progress, catalog);
   const isFinished = currentIndex >= queue.length;
@@ -232,16 +233,16 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
     <main className="words-page" id="wordsPage">
       <div className="words-container">
         <header className="words-header">
-          <a href="/path" className="btn-outline words-back-link t-callout">
+          <a href="/" className="btn-outline words-back-link t-callout">
             <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
-            <span>Мой путь</span>
+            <span>{t.words.myPath}</span>
           </a>
           <div className="words-progress-meta t-caption t-num">
             {totalCatalogCount === 0
-              ? 'Слова'
+              ? t.words.wordsTitle
               : !isFinished
-                ? `Карточка ${currentIndex + 1} из ${queue.length}`
-                : 'Сессия завершена'}
+                ? t.words.cardCounter(currentIndex + 1, queue.length)
+                : t.words.sessionComplete}
           </div>
         </header>
 
@@ -252,11 +253,11 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
             aria-labelledby="wordsEmptyHeading"
           >
             <p id="wordsEmptyHeading" className="t-body words-summary-line">
-              Слова сейчас проверяет преподаватель. Скоро они появятся здесь
+              {t.words.emptyBody}
             </p>
             <div className="words-actions-row">
-              <a href="/path" className="btn-primary words-primary-action t-callout">
-                Мой путь
+              <a href="/" className="btn-primary words-primary-action t-callout">
+                {t.words.myPath}
               </a>
             </div>
           </section>
@@ -267,14 +268,20 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
             aria-labelledby="wordsSummaryHeading"
           >
             <h1 id="wordsSummaryHeading" className="t-h1 words-card-heading">
-              Итог на сегодня
+              {t.words.summaryTitle}
             </h1>
             <p className="t-body words-summary-line t-num" data-testid="wordsSummaryLine">
-              {`Новых: ${newIntroducedCount} · Повторено: ${reviewedCount} · Дошли до контекста: ${reachedContextCount}. Вы знаете: ${knownTotalCount} из ${totalCatalogCount}`}
+              {t.words.summaryLine(
+                newIntroducedCount,
+                reviewedCount,
+                reachedContextCount,
+                knownTotalCount,
+                totalCatalogCount
+              )}
             </p>
             <div className="words-actions-row">
-              <a href="/path" className="btn-primary words-primary-action t-callout">
-                Вернуться на главную
+              <a href="/" className="btn-primary words-primary-action t-callout">
+                {t.words.backHome}
               </a>
             </div>
           </section>
@@ -286,7 +293,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
           >
             <div className="words-card-top">
               <span className="words-stage-badge t-caption">
-                {`Ступень ${currentEntry.card.stage} из 4 · ${currentEntry.item.level}`}
+                {t.words.stageBadge(currentEntry.card.stage, currentEntry.item.level)}
               </span>
               {showDrafts || currentEntry.item.status === 'draft' ? (
                 <span className="words-draft-caption t-caption" data-testid="wordsDraftLabel">
@@ -298,10 +305,10 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
             {currentEntry.card.stage === 1 ? (
               <div className="words-stage-body">
                 <div className="words-lemma-block">
-                  <h1 className="t-h1 words-lemma-title">
+                  <h1 className="t-h1 words-lemma-title" lang="nb">
                     {getCanonicalDisplayLemma(currentEntry.item)}
                   </h1>
-                  <p className="t-caption words-forms-line">
+                  <p className="t-caption words-forms-line" lang="nb">
                     {formatFormsLine(currentEntry.item)}
                   </p>
                 </div>
@@ -312,11 +319,11 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                   onClick={() => speakNorwegian(getCanonicalDisplayLemma(currentEntry.item))}
                 >
                   <Volume2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Прослушать</span>
+                  <span>{t.words.listen}</span>
                 </button>
 
                 <div className="words-translation-box">
-                  <span className="t-caption words-box-label">Значение</span>
+                  <span className="t-caption words-box-label">{t.words.meaning}</span>
                   <p className="t-callout words-translation-text">
                     {getL1Text(currentEntry.item.translations, l1)}
                   </p>
@@ -324,8 +331,8 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
 
                 {currentEntry.item.examples[0] ? (
                   <div className="words-example-box">
-                    <span className="t-caption words-box-label">Пример</span>
-                    <p className="t-speech words-example-nb">
+                    <span className="t-caption words-box-label">{t.words.example}</span>
+                    <p className="t-speech words-example-nb" lang="nb">
                       {currentEntry.item.examples[0].nb}
                     </p>
                     <p className="t-body words-example-l1">
@@ -340,7 +347,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                     className="btn-primary words-primary-action t-callout"
                     onClick={handleStage1Next}
                   >
-                    Дальше
+                    {t.common.next}
                   </button>
                 </div>
               </div>
@@ -349,11 +356,11 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
             {currentEntry.card.stage === 2 ? (
               <div className="words-stage-body">
                 <div className="words-lemma-block">
-                  <span className="t-caption words-box-label">Вспомните значение</span>
-                  <h1 className="t-h1 words-lemma-title">
+                  <span className="t-caption words-box-label">{t.words.recallMeaning}</span>
+                  <h1 className="t-h1 words-lemma-title" lang="nb">
                     {getCanonicalDisplayLemma(currentEntry.item)}
                   </h1>
-                  <p className="t-caption words-forms-line">
+                  <p className="t-caption words-forms-line" lang="nb">
                     {formatFormsLine(currentEntry.item)}
                   </p>
                 </div>
@@ -364,7 +371,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                   onClick={() => speakNorwegian(getCanonicalDisplayLemma(currentEntry.item))}
                 >
                   <Volume2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Прослушать</span>
+                  <span>{t.words.listen}</span>
                 </button>
 
                 {!stage2Revealed ? (
@@ -374,51 +381,51 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                       className="btn-primary words-primary-action t-callout"
                       onClick={() => setStage2Revealed(true)}
                     >
-                      Показать ответ
+                      {t.words.showAnswer}
                     </button>
                   </div>
                 ) : (
                   <>
                     <div className="words-translation-box" data-testid="stage2AnswerBox">
-                      <span className="t-caption words-box-label">Ответ</span>
+                      <span className="t-caption words-box-label">{t.words.answer}</span>
                       <p className="t-callout words-translation-text">
                         {getL1Text(currentEntry.item.translations, l1)}
                       </p>
                       {currentEntry.item.examples[0] ? (
-                        <p className="t-body words-example-nb">
+                        <p className="t-body words-example-nb" lang="nb">
                           {currentEntry.item.examples[0].nb}
                         </p>
                       ) : null}
                     </div>
 
-                    <div className="words-grade-grid" role="group" aria-label="Оцените ответ">
+                    <div className="words-grade-grid" role="group" aria-label={t.words.rateAnswerLabel}>
                       <button
                         type="button"
                         className="btn-outline words-grade-btn t-callout"
                         onClick={() => handleGrade('again')}
                       >
-                        Не вспомнил
+                        {t.words.gradeAgain}
                       </button>
                       <button
                         type="button"
                         className="btn-outline words-grade-btn t-callout"
                         onClick={() => handleGrade('hard')}
                       >
-                        Трудно
+                        {t.words.gradeHard}
                       </button>
                       <button
                         type="button"
                         className="btn-primary words-grade-btn t-callout"
                         onClick={() => handleGrade('good')}
                       >
-                        Нормально
+                        {t.words.gradeGood}
                       </button>
                       <button
                         type="button"
                         className="btn-outline words-grade-btn t-callout"
                         onClick={() => handleGrade('easy')}
                       >
-                        Легко
+                        {t.words.gradeEasy}
                       </button>
                     </div>
                   </>
@@ -430,7 +437,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
               <div className="words-stage-body">
                 <div className="words-lemma-block">
                   <span className="t-caption words-box-label">
-                    Напишите по-норвежски (существительные — с артиклем)
+                    {t.words.writeNorwegianPrompt}
                   </span>
                   <h1 className="t-h1 words-lemma-title">
                     {getL1Text(currentEntry.item.translations, l1)}
@@ -445,7 +452,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                   );
                   return hint.text ? (
                     <div className="words-hint-pill t-caption" data-testid="stage3Hint">
-                      {`Подсказка: ${hint.text}`}
+                      {t.words.hintPrefix(hint.text)}
                     </div>
                   ) : null;
                 })()}
@@ -454,8 +461,9 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                   <input
                     type="text"
                     className="words-text-input t-body"
-                    aria-label="Введите слово по-норвежски"
-                    placeholder="Напишите ответ..."
+                    aria-label={t.words.inputWordAria}
+                    placeholder={t.words.inputWordPlaceholder}
+                    lang="nb"
                     value={typedInput}
                     onChange={(e) => setTypedInput(e.target.value)}
                     disabled={Boolean(checkResult)}
@@ -468,7 +476,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                       className="btn-primary words-primary-action t-callout"
                       disabled={!typedInput.trim()}
                     >
-                      Проверить
+                      {t.words.check}
                     </button>
                   ) : null}
                 </form>
@@ -483,8 +491,8 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                     >
                       <p className="t-callout">
                         {checkResult.correct
-                          ? `Верно: ${checkResult.expected}`
-                          : `Правильный ответ: ${checkResult.expected}`}
+                          ? t.words.correctAnswer(checkResult.expected)
+                          : t.words.rightAnswerWas(checkResult.expected)}
                       </p>
                       <button
                         type="button"
@@ -492,32 +500,32 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                         onClick={() => speakNorwegian(checkResult.expected)}
                       >
                         <Volume2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Прослушать</span>
+                        <span>{t.words.listen}</span>
                       </button>
                     </div>
 
                     {checkResult.correct ? (
-                      <div className="words-grade-grid" role="group" aria-label="Оцените ответ">
+                      <div className="words-grade-grid" role="group" aria-label={t.words.rateAnswerLabel}>
                         <button
                           type="button"
                           className="btn-outline words-grade-btn t-callout"
                           onClick={() => handleGrade('hard')}
                         >
-                          Трудно
+                          {t.words.gradeHard}
                         </button>
                         <button
                           type="button"
                           className="btn-primary words-grade-btn t-callout"
                           onClick={() => handleGrade('good')}
                         >
-                          Нормально
+                          {t.words.gradeGood}
                         </button>
                         <button
                           type="button"
                           className="btn-outline words-grade-btn t-callout"
                           onClick={() => handleGrade('easy')}
                         >
-                          Легко
+                          {t.words.gradeEasy}
                         </button>
                       </div>
                     ) : (
@@ -527,7 +535,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                           className="btn-primary words-primary-action t-callout"
                           onClick={() => handleGrade('again')}
                         >
-                          Дальше
+                          {t.common.next}
                         </button>
                       </div>
                     )}
@@ -540,9 +548,13 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
               <div className="words-stage-body">
                 <div className="words-lemma-block">
                   <span className="t-caption words-box-label">
-                    Вставьте слово в точной грамматической форме ({getL1Text(currentEntry.item.translations, l1)})
+                    {t.words.clozePrompt(getL1Text(currentEntry.item.translations, l1))}
                   </span>
-                  <h1 className="t-speech words-cloze-sentence" data-testid="stage4ClozeSentence">
+                  <h1
+                    className="t-speech words-cloze-sentence"
+                    data-testid="stage4ClozeSentence"
+                    lang="nb"
+                  >
                     {currentCloze.nb}
                   </h1>
                 </div>
@@ -551,8 +563,9 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                   <input
                     type="text"
                     className="words-text-input t-body"
-                    aria-label="Введите точную форму слова"
-                    placeholder="Точная форма..."
+                    aria-label={t.words.inputFormAria}
+                    placeholder={t.words.inputFormPlaceholder}
+                    lang="nb"
                     value={typedInput}
                     onChange={(e) => setTypedInput(e.target.value)}
                     disabled={Boolean(checkResult)}
@@ -565,7 +578,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                       className="btn-primary words-primary-action t-callout"
                       disabled={!typedInput.trim()}
                     >
-                      Проверить
+                      {t.words.check}
                     </button>
                   ) : null}
                 </form>
@@ -580,8 +593,8 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                     >
                       <p className="t-callout">
                         {checkResult.correct
-                          ? `Верно: ${checkResult.expected}`
-                          : `Нужная форма: ${checkResult.expected}`}
+                          ? t.words.correctAnswer(checkResult.expected)
+                          : t.words.requiredForm(checkResult.expected)}
                       </p>
                       {checkResult.hintL1 ? (
                         <p className="t-body words-feedback-hint" data-testid="stage4HintL1">
@@ -596,32 +609,32 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                         }
                       >
                         <Volume2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Прослушать предложение</span>
+                        <span>{t.words.listenSentence}</span>
                       </button>
                     </div>
 
                     {checkResult.correct ? (
-                      <div className="words-grade-grid" role="group" aria-label="Оцените ответ">
+                      <div className="words-grade-grid" role="group" aria-label={t.words.rateAnswerLabel}>
                         <button
                           type="button"
                           className="btn-outline words-grade-btn t-callout"
                           onClick={() => handleGrade('hard')}
                         >
-                          Трудно
+                          {t.words.gradeHard}
                         </button>
                         <button
                           type="button"
                           className="btn-primary words-grade-btn t-callout"
                           onClick={() => handleGrade('good')}
                         >
-                          Нормально
+                          {t.words.gradeGood}
                         </button>
                         <button
                           type="button"
                           className="btn-outline words-grade-btn t-callout"
                           onClick={() => handleGrade('easy')}
                         >
-                          Легко
+                          {t.words.gradeEasy}
                         </button>
                       </div>
                     ) : (
@@ -631,7 +644,7 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                           className="btn-primary words-primary-action t-callout"
                           onClick={() => handleGrade('again')}
                         >
-                          Дальше
+                          {t.common.next}
                         </button>
                       </div>
                     )}
@@ -646,22 +659,11 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
         <section className="words-saved-section" aria-labelledby="savedWordsHeading">
           <div className="words-saved-header">
             <h2 id="savedWordsHeading" className="t-callout">
-              {l1 === 'uk'
-                ? 'Мої збережені слова'
-                : l1 === 'en'
-                  ? 'My Saved Words'
-                  : 'Мой словарь'}{' '}
-              ({savedGlossary.length})
+              {t.words.savedHeading} ({savedGlossary.length})
             </h2>
           </div>
           {savedGlossary.length === 0 ? (
-            <p className="t-caption words-saved-empty">
-              {l1 === 'uk'
-                ? 'Збережених слів поки немає. У практиці можна зберігати нові слова.'
-                : l1 === 'en'
-                  ? 'No saved words yet. Save new words during practice.'
-                  : 'Сохранённых слов пока нет. В практике можно сохранять новые слова.'}
-            </p>
+            <p className="t-caption words-saved-empty">{t.words.savedEmpty}</p>
           ) : (
             <div className="words-saved-list" id="savedGlossaryList">
               {savedGlossary.map((item) => (
@@ -671,7 +673,9 @@ export function WordsSession({ catalog, showDrafts, initialLimit }: WordsSession
                   className="words-saved-chip t-caption"
                   onClick={() => speakNorwegian(item.example || item.word)}
                 >
-                  <span className="words-saved-word">{item.word}</span>
+                  <span className="words-saved-word" lang="nb">
+                    {item.word}
+                  </span>
                   <span className="words-saved-trans"> — {item.translation}</span>
                 </button>
               ))}

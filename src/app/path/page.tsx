@@ -1,7 +1,21 @@
 import { PathHome } from '../../components/path/PathHome';
 import { getVisibleWords } from '../../lib/words/catalog';
+import { getSessionUser, isAuthEnabled } from '../../server/auth';
+import { checkAiQuota } from '../../server/quota';
 
-export default function PathPage() {
+export const metadata = { title: 'Сегодня · NorskLive' };
+
+export default async function PathPage() {
+  const authEnabled = isAuthEnabled();
+  const user = authEnabled ? await getSessionUser() : null;
+  const quota = authEnabled && user ? await checkAiQuota(user.id) : null;
   const visibleIds = getVisibleWords().map((w) => w.id);
-  return <PathHome visibleWordIds={visibleIds} />;
+  return (
+    <PathHome
+      authEnabled={authEnabled}
+      userEmail={user?.email ?? null}
+      visibleWordIds={visibleIds}
+      limitReached={quota ? !quota.allowed : false}
+    />
+  );
 }

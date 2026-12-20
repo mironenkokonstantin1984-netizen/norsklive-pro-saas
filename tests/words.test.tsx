@@ -362,7 +362,7 @@ describe('M1f-1 «Слова»: schema, catalog, scheduler, answer checking, sto
     expect(screen.getByTestId('wordsEmptyState')).toBeTruthy();
     expect(screen.getByText('Слова сейчас проверяет преподаватель. Скоро они появятся здесь')).toBeTruthy();
     const link = within(screen.getByTestId('wordsEmptyState')).getByRole('link', { name: 'Мой путь' });
-    expect(link.getAttribute('href')).toBe('/path');
+    expect(link.getAttribute('href')).toBe('/');
   });
 
   it('9. guard: at most 5 items share the same first three words in examples and cloze; no translation contains a (...) placeholder', () => {

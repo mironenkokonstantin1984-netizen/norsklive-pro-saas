@@ -7,6 +7,11 @@ import {
 } from './schemas';
 import { buildGeminiCoachPayload } from './prompts/coach';
 import {
+  isNonRetriableGeminiError,
+  isTimeoutOrAbortError,
+  resolveGeminiModelChain
+} from './geminiModelFallback';
+import {
   generateStrategicRAndDFallback,
   findScenario,
   type FallbackInput
@@ -248,7 +253,7 @@ export function createCoachHandler(
       try {
         const scenario = findScenario(module, scenarioId, customScenario);
         const apiKey = process.env.GEMINI_API_KEY;
-        const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+        const models = resolveGeminiModelChain();
 
         let failureReason = 'no_api_key';
 
@@ -275,76 +280,101 @@ export function createCoachHandler(
           }
 
           if (baseUrl) {
-            const url = `${baseUrl}/models/${encodeURIComponent(modelName)}:generateContent`;
             const fetchFn = deps.fetchImpl || globalThis.fetch;
-            const overallDeadline = Date.now() + 25000;
+            const overallDeadline = Date.now() + 28_000;
 
-            // Try up to 2 times (retry once on invalid JSON / schema error, not on timeouts)
-            for (let attempt = 1; attempt <= 2; attempt++) {
-              const remainingMs = overallDeadline - Date.now();
-              if (remainingMs <= 1000) {
-                break;
-              }
-              const timeoutMs = Math.min(20000, remainingMs);
-              try {
-                const response = await fetchFn(url, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': apiKey.trim()
-                  },
-                  body: JSON.stringify(payload),
-                  signal: AbortSignal.timeout(timeoutMs)
-                });
+            modelLoop: for (let i = 0; i < models.length; i++) {
+              const modelName = models[i];
+              const isLastModel = i === models.length - 1;
+              const perModelCapMs =
+                models.length > 1 && !isLastModel
+                  ? 12_000
+                  : isLastModel && models.length > 1
+                    ? 15_000
+                    : 20_000;
+              const maxAttempts = isLastModel ? 2 : 1;
+              const url = `${baseUrl}/models/${encodeURIComponent(modelName)}:generateContent`;
 
-                if (!response.ok) {
-                  throw new Error(`gemini_http_${response.status}`);
+              for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                const remainingMs = overallDeadline - Date.now();
+                if (remainingMs <= 1000) {
+                  break modelLoop;
                 }
+                const timeoutMs = Math.min(perModelCapMs, remainingMs);
+                try {
+                  const response = await fetchFn(url, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'x-goog-api-key': apiKey.trim()
+                    },
+                    body: JSON.stringify(payload),
+                    signal: AbortSignal.timeout(timeoutMs)
+                  });
 
-                const data = (await response.json()) as {
-                  candidates?: Array<{
-                    content?: {
-                      parts?: Array<{ text?: string; thought?: boolean }>;
-                    };
-                  }>;
-                };
-                const rawJson = extractGeminiReplyText(data);
-                if (!rawJson) {
-                  throw new Error('gemini_empty_response');
-                }
+                  if (!response.ok) {
+                    throw new Error(`gemini_http_${response.status}`);
+                  }
 
-                const parsedOutput = JSON.parse(rawJson);
+                  const data = (await response.json()) as {
+                    candidates?: Array<{
+                      content?: {
+                        parts?: Array<{ text?: string; thought?: boolean }>;
+                      };
+                    }>;
+                  };
+                  const rawJson = extractGeminiReplyText(data);
+                  if (!rawJson) {
+                    throw new Error('gemini_empty_response');
+                  }
 
-                // Drop errors whose quote is not in the learner's text (normalized comparison)
-                if (
-                  parsedOutput &&
-                  typeof parsedOutput === 'object' &&
-                  'feedback' in parsedOutput &&
-                  parsedOutput.feedback &&
-                  typeof parsedOutput.feedback === 'object'
-                ) {
-                  parsedOutput.feedback = filterFeedbackErrorsByLearnerText(
-                    parsedOutput.feedback as CoachFeedback,
-                    userText
-                  );
-                }
+                  const parsedOutput = JSON.parse(rawJson);
 
-                const validated = CoachResponseSchema.parse(parsedOutput);
-                if (authedUser) {
-                  await recordAiCall(authedUser.id);
+                  // Drop errors whose quote is not in the learner's text (normalized comparison)
+                  if (
+                    parsedOutput &&
+                    typeof parsedOutput === 'object' &&
+                    'feedback' in parsedOutput &&
+                    parsedOutput.feedback &&
+                    typeof parsedOutput.feedback === 'object'
+                  ) {
+                    parsedOutput.feedback = filterFeedbackErrorsByLearnerText(
+                      parsedOutput.feedback as CoachFeedback,
+                      userText
+                    );
+                  }
+
+                  const validated = CoachResponseSchema.parse(parsedOutput);
+                  if (authedUser) {
+                    await recordAiCall(authedUser.id);
+                  }
+                  await persistReply(validated);
+                  return Response.json(validated, { status: 200 });
+                } catch (err) {
+                  failureReason = failureReasonOf(err);
+                  if (isNonRetriableGeminiError(err)) {
+                    break modelLoop;
+                  }
+                  if (!isLastModel) {
+                    // Reason code and model IDs only: never log keys, URLs or learner text.
+                    console.warn(
+                      `coach_model_fallback from=${modelName} to=${models[i + 1]} reason=${failureReason}`
+                    );
+                    break;
+                  }
+                  const isTimeout = isTimeoutOrAbortError(err);
+                  const isHttpError =
+                    err instanceof Error && err.message.startsWith('gemini_http_');
+                  if (
+                    isTimeout ||
+                    isHttpError ||
+                    attempt >= maxAttempts ||
+                    Date.now() >= overallDeadline - 2000
+                  ) {
+                    break modelLoop;
+                  }
+                  // Otherwise (e.g. JSON parse, schema validation, or empty response), retry once
                 }
-                await persistReply(validated);
-                return Response.json(validated, { status: 200 });
-              } catch (err) {
-                failureReason = failureReasonOf(err);
-                // Do not retry on timeouts or if overall deadline has passed
-                const isTimeout =
-                  err instanceof Error &&
-                  (err.name === 'TimeoutError' || err.message.toLowerCase().includes('timeout'));
-                if (isTimeout || attempt >= 2 || Date.now() >= overallDeadline - 2000) {
-                  break;
-                }
-                // Otherwise (e.g. JSON parse or schema validation error), retry once
               }
             }
           }

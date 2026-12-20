@@ -13,6 +13,10 @@ import {
   liveFailureReasonOf,
   resolveLiveBaseUrl
 } from './config';
+import {
+  isNonRetriableGeminiError,
+  resolveGeminiModelChain
+} from '../geminiModelFallback';
 
 const MAX_BODY_BYTES = 32 * 1024;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -126,7 +130,7 @@ export function createLiveEvaluateHandler(
       }
 
       const baseUrl = resolveLiveBaseUrl(process.env.GEMINI_API_BASE_URL);
-      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+      const models = resolveGeminiModelChain();
       const scenario = findScenario('norskprove', parsed.data.scenarioId);
       const langName = l1LanguageLabel(parsed.data.l1);
 
@@ -200,41 +204,72 @@ export function createLiveEvaluateHandler(
         }
       };
 
-      const res = await fetchFn(
-        `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      const overallDeadline = Date.now() + 28_000;
+      let lastError: unknown = new Error('gemini_request_failed');
+
+      for (let i = 0; i < models.length; i++) {
+        const model = models[i];
+        const isLastModel = i === models.length - 1;
+        const remainingMs = overallDeadline - Date.now();
+        if (remainingMs <= 1000) {
+          break;
         }
-      );
+        const perModelCapMs =
+          models.length > 1 && !isLastModel
+            ? 12_000
+            : isLastModel && models.length > 1
+              ? 15_000
+              : REQUEST_TIMEOUT_MS;
+        const timeoutMs = Math.min(perModelCapMs, remainingMs);
 
-      if (!res.ok) {
-        throw new Error(`gemini_http_${res.status}`);
+        try {
+          const res = await fetchFn(
+            `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey
+              },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(timeoutMs)
+            }
+          );
+
+          if (!res.ok) {
+            throw new Error(`gemini_http_${res.status}`);
+          }
+
+          const rawJson = (await res.json()) as {
+            candidates?: Array<{
+              content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+            }>;
+          };
+          const text = extractGeminiReplyText(rawJson);
+          if (!text.trim()) {
+            throw new Error('gemini_empty_response');
+          }
+
+          const parsedFeedback = CoachFeedbackSchema.parse(JSON.parse(text));
+          const feedback = filterFeedbackErrorsByLearnerText(parsedFeedback, combinedLearnerText);
+
+          if (authedUser) {
+            await recordAiCall(authedUser.id);
+          }
+
+          return Response.json({ feedback, combinedLearnerText }, { status: 200 });
+        } catch (err) {
+          lastError = err;
+          if (isNonRetriableGeminiError(err) || isLastModel) {
+            throw err;
+          }
+          console.warn(
+            `live_evaluate_fallback from=${model} to=${models[i + 1]} reason=${liveFailureReasonOf(err)}`
+          );
+        }
       }
 
-      const rawJson = (await res.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-        }>;
-      };
-      const text = extractGeminiReplyText(rawJson);
-      if (!text.trim()) {
-        throw new Error('gemini_empty_response');
-      }
-
-      const parsedFeedback = CoachFeedbackSchema.parse(JSON.parse(text));
-      const feedback = filterFeedbackErrorsByLearnerText(parsedFeedback, combinedLearnerText);
-
-      if (authedUser) {
-        await recordAiCall(authedUser.id);
-      }
-
-      return Response.json({ feedback, combinedLearnerText }, { status: 200 });
+      throw lastError;
     } catch (err) {
       console.error(`live_evaluate_unavailable reason=${liveFailureReasonOf(err)}`);
       return Response.json({ error: 'live_evaluate_unavailable' }, { status: 503 });

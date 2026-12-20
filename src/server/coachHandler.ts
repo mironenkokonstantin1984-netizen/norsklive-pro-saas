@@ -135,6 +135,8 @@ export function createCoachHandler(
     deps.appendTurns ??
     ((sessionId, userId, turns) => appendTurns(sessionId, userId, turns));
 
+  // NOTE: Process-local concurrency guard only (best-effort on single instance; not shared across Vercel instances).
+  // TODO(M4): replace with Redis/Upstash atomic quota reservation alongside rateLimit.
   const inFlightByUser = new Map<string, number>();
 
   return async (req: Request): Promise<Response> => {

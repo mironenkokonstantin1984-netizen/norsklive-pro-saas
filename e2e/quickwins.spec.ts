@@ -32,7 +32,7 @@ test('each page has its own title, lang="ru" and one h1', async ({ page }) => {
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Пропустить' }).click();
-  await expect(page).toHaveTitle('Мой путь · NorskLive');
+  await expect(page).toHaveTitle('Сегодня · NorskLive');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.locator('h1')).toHaveCount(1);
 
@@ -46,7 +46,6 @@ test('keyboard focus shows a 2 px ring in the primary colour', async ({ page }, 
   await openStudio(page);
   const input = page.locator('#userSpeechInput');
   const writeBtn = page.getByRole('button', { name: 'Написать ответ' });
-  await expect(writeBtn).toBeEnabled({ timeout: 10000 });
   await expect(async () => {
     if (!(await input.isVisible())) {
       await writeBtn.click();
@@ -54,6 +53,7 @@ test('keyboard focus shows a 2 px ring in the primary colour', async ({ page }, 
     await expect(input).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 10000 });
   await input.focus();
+  await expect(input).toBeFocused();
   await page.keyboard.press('Tab');
   const ring = await page.evaluate(() => {
     const el = document.activeElement as HTMLElement;

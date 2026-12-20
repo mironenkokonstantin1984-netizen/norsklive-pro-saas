@@ -14,14 +14,14 @@ import {
   type PathPrefs,
   type TargetCefrLevel
 } from '../../lib/path/storage';
-import { formatCountRu } from '../../lib/plural';
+import { getMessages } from '../../lib/i18n';
 import {
   countDueToday,
   countKnownWords,
   readWordsProgress
 } from '../../lib/words/progress';
 import { Nora } from '../companion/Nora';
-import { FirstRun, getLocalizedDatePlaceholder } from './FirstRun';
+import { FirstRun } from './FirstRun';
 import { TopicSheet, getLocalizedTopicTitle } from '../practice/TopicSheet';
 import './path.css';
 
@@ -79,10 +79,11 @@ export function extractLearnerFirstName(email?: string | null): string | null {
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
-export function getPathTransition(targetLevel: TargetCefrLevel = 'B1'): string {
-  if (targetLevel === 'A2') return 'Начальный → A2';
-  if (targetLevel === 'B2') return 'B1 → B2';
-  return 'A2 → B1';
+export function getPathTransition(
+  targetLevel: TargetCefrLevel = 'B1',
+  l1: PathL1 = 'ru'
+): string {
+  return getMessages(l1).pathHome.transition(targetLevel);
 }
 
 export function PathHome({
@@ -121,9 +122,11 @@ export function PathHome({
     setHydrated(true);
   }, [wordIdsKey]);
 
+  const l1 = prefs.l1 || 'ru';
+  const t = getMessages(l1);
   const daysLeft = prefs.examDate ? daysUntilExam(prefs.examDate) : null;
   const userFirstName = extractLearnerFirstName(userEmail);
-  const topicTitle = getTopicTitle(prefs.selectedTopic, prefs.l1);
+  const topicTitle = getTopicTitle(prefs.selectedTopic, l1);
   const progressPercent = computePathProgressPercent(
     knownWordsCount,
     visibleWordIds.length,
@@ -186,7 +189,7 @@ export function PathHome({
             <a
               href="/profile"
               className="path-profile-btn"
-              aria-label="Профиль"
+              aria-label={t.common.profile}
             >
               <User size={20} strokeWidth={1.75} color="currentColor" aria-hidden="true" />
             </a>
@@ -195,7 +198,7 @@ export function PathHome({
                 <span className="path-user-email t-caption">{userEmail}</span>
                 <form method="post" action="/auth/signout">
                   <button type="submit" className="btn-text path-signout-btn t-callout">
-                    Выйти
+                    {t.common.signOut}
                   </button>
                 </form>
               </div>
@@ -207,10 +210,10 @@ export function PathHome({
           <div className="path-greeting-row">
             <Nora state="idle" size="sm" />
             <span className="path-greeting t-callout">
-              {userFirstName ? `Здравствуйте, ${userFirstName}` : 'Здравствуйте'}
+              {userFirstName ? t.pathHome.greetingNamed(userFirstName) : t.pathHome.greeting}
             </span>
           </div>
-          <h1 className="path-title t-title">Сегодня: 10 минут практики</h1>
+          <h1 className="path-title t-title">{t.pathHome.title}</h1>
         </header>
 
         {/* Soft resume card if intro practice was skipped and not dismissed */}
@@ -218,11 +221,9 @@ export function PathHome({
           <section className="path-card path-resume-card" aria-labelledby="resumeIntroTitle">
             <div className="path-resume-content">
               <h2 id="resumeIntroTitle" className="path-card-title t-callout">
-                Пройти знакомство
+                {t.pathHome.resumeTitle}
               </h2>
-              <p className="path-card-text t-body">
-                Короткая практика на 3 минуты, чтобы оценить ваш текущий уровень.
-              </p>
+              <p className="path-card-text t-body">{t.pathHome.resumeBody}</p>
             </div>
             <div className="path-resume-actions">
               <button
@@ -230,14 +231,14 @@ export function PathHome({
                 className="btn-outline path-resume-start-btn t-callout"
                 onClick={handleResumeIntro}
               >
-                Пройти знакомство
+                {t.pathHome.resumeStart}
               </button>
               <button
                 type="button"
                 className="btn-text path-resume-dismiss-btn t-callout"
                 onClick={handleDismissIntro}
               >
-                Скрыть
+                {t.pathHome.resumeDismiss}
               </button>
             </div>
           </section>
@@ -247,18 +248,16 @@ export function PathHome({
         {limitReached ? (
           <section className="path-card path-limit-card" aria-labelledby="pathLimitTitle" data-testid="dailyLimitCard">
             <h2 id="pathLimitTitle" className="path-card-title t-callout">
-              На сегодня бесплатные ответы закончились
+              {t.pathHome.limitTitle}
             </h2>
-            <p className="path-card-text t-body">
-              Лимит бесплатного плана — 20 в день, завтра снова доступно.
-            </p>
+            <p className="path-card-text t-body">{t.pathHome.limitBody}</p>
           </section>
         ) : null}
 
         {/* Block 1: Practice */}
         <section className="path-card path-card-practice" aria-labelledby="pathPracticeHeading">
           <h2 id="pathPracticeHeading" className="sr-only">
-            Практика
+            {t.pathHome.practiceHeading}
           </h2>
           <div className="path-actions">
             <a
@@ -266,12 +265,12 @@ export function PathHome({
               className="path-primary-link t-callout"
               onClick={() => logPathEvent('practice_started')}
             >
-              Начать практику
+              {t.pathHome.startPractice}
             </a>
           </div>
           <div className="path-topic-row">
             <span className="path-topic-label t-body">
-              {`Тема: ${topicTitle}`}
+              {t.pathHome.topicPrefix(topicTitle)}
             </span>
             <span className="path-topic-separator">·</span>
             <button
@@ -279,7 +278,7 @@ export function PathHome({
               className="btn-text path-topic-change-btn t-callout"
               onClick={() => setIsTopicSheetOpen(true)}
             >
-              Изменить
+              {t.pathHome.changeTopic}
             </button>
           </div>
         </section>
@@ -287,17 +286,17 @@ export function PathHome({
         {/* Block 2: Words */}
         <section className="path-card path-card-words" id="pathWordsCard" aria-labelledby="pathWordsHeading">
           <h2 id="pathWordsHeading" className="sr-only">
-            Слова
+            {t.pathHome.wordsHeading}
           </h2>
           <div className="path-words-row">
             <p className="path-words-count t-body" data-testid="wordsTodayCount">
-              {`Слова на сегодня: ${dueTodayWordsCount}`}
+              {t.pathHome.wordsToday(dueTodayWordsCount)}
             </p>
             <span data-testid="wordsKnownCount" className="sr-only">
-              {`Знаю: ${knownWordsCount}`}
+              {t.pathHome.wordsKnown(knownWordsCount)}
             </span>
             <a href="/words" className="path-outline-link t-callout">
-              Повторить
+              {t.pathHome.repeatWords}
             </a>
           </div>
         </section>
@@ -306,12 +305,12 @@ export function PathHome({
         <section className="path-card path-card-path" aria-labelledby="pathProgressHeading">
           <div className="path-progress-header">
             <h2 id="pathProgressHeading" className="path-card-title t-callout">
-              {`Мой путь: ${getPathTransition(prefs.targetLevel)}`}
+              {t.pathHome.myPathPrefix(getPathTransition(prefs.targetLevel, l1))}
             </h2>
             <div
               className="path-progress-bar-wrap"
               role="progressbar"
-              aria-label="Прогресс уровня"
+              aria-label={t.pathHome.progressLabel}
               aria-valuenow={progressPercent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -322,7 +321,7 @@ export function PathHome({
           {daysLeft !== null ? (
             <div className="path-exam-summary">
               <p className="path-exam-countdown t-body">
-                {`До экзамена ${formatCountRu(daysLeft, { one: 'день', few: 'дня', many: 'дней' })}`}
+                {t.pathHome.daysUntilExam(daysLeft)}
               </p>
               <button
                 type="button"
@@ -332,7 +331,7 @@ export function PathHome({
                   setIsDateSheetOpen(true);
                 }}
               >
-                Изменить дату
+                {t.pathHome.editDate}
               </button>
             </div>
           ) : (
@@ -345,7 +344,7 @@ export function PathHome({
                   setIsDateSheetOpen(true);
                 }}
               >
-                Задать дату экзамена
+                {t.pathHome.setDate}
               </button>
             </div>
           )}
@@ -359,7 +358,7 @@ export function PathHome({
         selectedTopic={prefs.selectedTopic || 'arbeid'}
         onSelectTopic={handleSelectTopic}
         targetLevel={prefs.targetLevel || 'B1'}
-        l1={prefs.l1 || 'ru'}
+        l1={l1}
         isExamMode={false}
         onChangeMode={(examMode) => {
           if (examMode && typeof window !== 'undefined') {
@@ -385,18 +384,18 @@ export function PathHome({
           <div className="firstrun-sheet">
             <div className="firstrun-top-row">
               <h2 id="dateSheetTitle" className="firstrun-title t-title">
-                Дата экзамена
+                {t.pathHome.dateSheetTitle}
               </h2>
               <button
                 type="button"
                 className="btn-text firstrun-skip-btn t-callout"
                 onClick={() => setIsDateSheetOpen(false)}
               >
-                Закрыть
+                {t.common.close}
               </button>
             </div>
             <label className="path-exam-field t-caption" htmlFor="dateSheetInput">
-              <span>{`Дата экзамена (${getLocalizedDatePlaceholder(prefs.l1)})`}</span>
+              <span>{t.pathHome.dateSheetField}</span>
               <input
                 id="dateSheetInput"
                 type="date"
@@ -411,14 +410,14 @@ export function PathHome({
                 className="btn-text firstrun-secondary-btn t-callout"
                 onClick={handleClearExamDate}
               >
-                Очистить
+                {t.common.clear}
               </button>
               <button
                 type="button"
                 className="btn-outline firstrun-secondary-btn t-callout"
                 onClick={handleSaveExamDate}
               >
-                Сохранить
+                {t.common.save}
               </button>
             </div>
           </div>

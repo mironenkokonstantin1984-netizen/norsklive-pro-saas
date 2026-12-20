@@ -5,6 +5,7 @@ import { X, Check } from 'lucide-react';
 import './topicSheet.css';
 import { scenariosByModule, type ScenarioTopic } from '../../content/scenarios';
 import type { PathL1 } from '../../lib/path/storage';
+import { getMessages } from '../../lib/i18n';
 
 export interface TopicSheetProps {
   open: boolean;
@@ -39,10 +40,9 @@ export const EXAM_TOPICS: readonly ExamTopicItem[] = [
 
 export function getLocalizedTopicTitle(topicId: string, l1: PathL1 = 'ru'): string {
   const found = EXAM_TOPICS.find((t) => t.id === topicId);
-  if (!found) return l1 === 'uk' ? 'Робота' : l1 === 'en' ? 'Work' : 'Работа';
-  if (l1 === 'uk') return found.titleUk;
-  if (l1 === 'en') return found.titleEn;
-  return found.titleRu;
+  const t = getMessages(l1);
+  if (!found) return t.topics.arbeid;
+  return t.topics[found.id];
 }
 
 export function countScenariosForTopic(topicId: string, level: string = 'B1'): number {
@@ -55,22 +55,10 @@ export function countScenariosForTopic(topicId: string, level: string = 'B1'): n
 }
 
 export function formatScenarioCount(count: number, l1: PathL1 = 'ru'): string {
-  if (l1 === 'en') {
-    return `${count} ${count === 1 ? 'scenario' : 'scenarios'}`;
-  }
-  if (l1 === 'uk') {
-    const mod10 = count % 10;
-    const mod100 = count % 100;
-    if (mod10 === 1 && mod100 !== 11) return `${count} сценарій`;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} сценарії`;
-    return `${count} сценаріїв`;
-  }
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${count} сценарий`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} сценария`;
-  return `${count} сценариев`;
+  return getMessages(l1).topicSheet.scenarioCount(count);
 }
+
+const SWIPE_CLOSE_THRESHOLD_PX = 80;
 
 export function TopicSheet({
   open,
@@ -84,20 +72,22 @@ export function TopicSheet({
   onApplyCustomText,
   onFinishSession
 }: TopicSheetProps) {
+  const t = getMessages(l1);
   const [customText, setCustomText] = useState('');
   const [isCustomExpanded, setIsCustomExpanded] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
 
   // Store previously focused element and restore it on close
   useEffect(() => {
     if (open) {
+      setDragOffsetY(0);
       previouslyFocusedElementRef.current = document.activeElement as HTMLElement | null;
       // Focus close button on mount
-      setTimeout(() => {
-        closeBtnRef.current?.focus();
-      }, 0);
+      closeBtnRef.current?.focus();
     } else if (previouslyFocusedElementRef.current) {
       previouslyFocusedElementRef.current.focus();
       previouslyFocusedElementRef.current = null;
@@ -166,6 +156,42 @@ export function TopicSheet({
     onClose();
   }, [customText, onApplyCustomText, onClose]);
 
+  const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    const body = sheetRef.current?.querySelector('.topic-sheet-body');
+    if (body && body.scrollTop > 0) {
+      touchStartYRef.current = null;
+      return;
+    }
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  }, []);
+
+  const handleTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartYRef.current === null) return;
+    const currentY = e.touches[0]?.clientY ?? touchStartYRef.current;
+    const delta = currentY - touchStartYRef.current;
+    if (delta > 0) {
+      setDragOffsetY(delta);
+    } else {
+      setDragOffsetY(0);
+    }
+  }, []);
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (touchStartYRef.current === null) return;
+      const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
+      const delta = endY - touchStartYRef.current;
+      touchStartYRef.current = null;
+      if (delta >= SWIPE_CLOSE_THRESHOLD_PX) {
+        setDragOffsetY(0);
+        onClose();
+      } else {
+        setDragOffsetY(0);
+      }
+    },
+    [onClose]
+  );
+
   if (!open) return null;
 
   return (
@@ -181,27 +207,35 @@ export function TopicSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="topicSheetTitle"
+        style={dragOffsetY > 0 ? { transform: `translateY(${dragOffsetY}px)` } : undefined}
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
       >
         <div className="topic-sheet-header">
           <h2 id="topicSheetTitle" className="topic-sheet-title t-title">
-            {l1 === 'uk' ? 'Вибір теми' : l1 === 'en' ? 'Select Topic' : 'Выбор темы'}
+            {t.topicSheet.title}
           </h2>
           <button
             ref={closeBtnRef}
             type="button"
             className="btn-text topic-sheet-close-btn t-callout"
             onClick={onClose}
-            aria-label={l1 === 'uk' ? 'Закрити' : l1 === 'en' ? 'Close' : 'Закрыть'}
+            aria-label={t.common.close}
           >
             <X size={20} strokeWidth={1.75} color="currentColor" aria-hidden="true" />
-            <span>{l1 === 'uk' ? 'Закрити' : l1 === 'en' ? 'Close' : 'Закрыть'}</span>
+            <span>{t.common.close}</span>
           </button>
         </div>
 
         <div className="topic-sheet-body">
           {/* List of 7 exam topics as large rows (>= 56px) */}
-          <div className="topic-sheet-list" role="list" aria-label="Темы экзамена">
+          <div
+            className="topic-sheet-list"
+            role="list"
+            aria-label={t.topicSheet.topicsListLabel}
+          >
             {EXAM_TOPICS.map((topic) => {
               const isSelected = selectedTopic === topic.id;
               const count = countScenariosForTopic(topic.id, targetLevel);
@@ -209,24 +243,27 @@ export function TopicSheet({
               const title = getLocalizedTopicTitle(topic.id, l1);
 
               return (
-                <button
-                  key={topic.id}
-                  type="button"
-                  aria-label={title}
-                  className={`topic-row ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => handleSelectTopicItem(topic.id)}
-                  data-topic={topic.id}
-                >
-                  <div className="topic-row-info">
-                    <span className="topic-row-title t-callout">{title}</span>
-                    <span className="topic-row-count t-caption" aria-hidden="true">{countLabel}</span>
-                  </div>
-                  {isSelected ? (
-                    <span className="topic-row-check" aria-hidden="true">
-                      <Check size={20} strokeWidth={2} color="currentColor" />
-                    </span>
-                  ) : null}
-                </button>
+                <div key={topic.id} role="listitem">
+                  <button
+                    type="button"
+                    aria-label={title}
+                    className={`topic-row ${isSelected ? 'is-selected' : ''}`}
+                    onClick={() => handleSelectTopicItem(topic.id)}
+                    data-topic={topic.id}
+                  >
+                    <div className="topic-row-info">
+                      <span className="topic-row-title t-callout">{title}</span>
+                      <span className="topic-row-count t-caption" aria-hidden="true">
+                        {countLabel}
+                      </span>
+                    </div>
+                    {isSelected ? (
+                      <span className="topic-row-check" aria-hidden="true">
+                        <Check size={20} strokeWidth={2} color="currentColor" />
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -240,17 +277,13 @@ export function TopicSheet({
               aria-expanded={isCustomExpanded}
               aria-controls="topicCustomContent"
             >
-              {l1 === 'uk' ? 'Своя тема' : l1 === 'en' ? 'Custom Topic' : 'Своя тема'}
+              {t.topicSheet.customTopic}
             </button>
 
             {isCustomExpanded ? (
               <div id="topicCustomContent" className="topic-custom-content">
                 <label htmlFor="topicCustomText" className="sr-only">
-                  {l1 === 'uk'
-                    ? 'Введіть власний текст або опис вакансії'
-                    : l1 === 'en'
-                      ? 'Enter custom text or job vacancy description'
-                      : 'Введите свой текст или описание вакансии'}
+                  {t.topicSheet.customLabel}
                 </label>
                 <textarea
                   id="topicCustomText"
@@ -259,17 +292,11 @@ export function TopicSheet({
                   maxLength={4000}
                   value={customText}
                   onChange={(e) => setCustomText(e.target.value)}
-                  placeholder={
-                    l1 === 'uk'
-                      ? 'Вставте текст норвезькою (до 4 000 символів)...'
-                      : l1 === 'en'
-                        ? 'Paste Norwegian text (up to 4,000 characters)...'
-                        : 'Вставьте текст на норвежском (до 4 000 знаков)...'
-                  }
+                  placeholder={t.topicSheet.customPlaceholder}
                 />
                 <div className="topic-custom-meta">
                   <p className="topic-custom-note t-caption">
-                    Текст останется в браузере и уйдёт только для ответа
+                    {t.topicSheet.customPrivacyNote}
                   </p>
                   <span className="topic-custom-counter t-caption">
                     {customText.length} / 4000
@@ -281,7 +308,7 @@ export function TopicSheet({
                   disabled={!customText.trim()}
                   onClick={handleCustomSubmit}
                 >
-                  {l1 === 'uk' ? 'Застосувати тему' : l1 === 'en' ? 'Apply topic' : 'Применить тему'}
+                  {t.topicSheet.customApply}
                 </button>
               </div>
             ) : null}
@@ -289,13 +316,11 @@ export function TopicSheet({
 
           {/* Two-option control «Учёба | Экзамен» (default «Учёба») */}
           <div className="topic-mode-control-wrap">
-            <span className="topic-mode-label t-caption">
-              {l1 === 'uk' ? 'Режим практики' : l1 === 'en' ? 'Practice mode' : 'Режим практики'}
-            </span>
+            <span className="topic-mode-label t-caption">{t.topicSheet.practiceMode}</span>
             <div
               className="topic-mode-control segmented-control"
               role="radiogroup"
-              aria-label="Режим практики"
+              aria-label={t.topicSheet.practiceMode}
             >
               <button
                 type="button"
@@ -304,7 +329,7 @@ export function TopicSheet({
                 className={`topic-mode-btn t-callout ${!isExamMode ? 'is-active' : ''}`}
                 onClick={() => onChangeMode && onChangeMode(false)}
               >
-                {l1 === 'uk' ? 'Навчання' : l1 === 'en' ? 'Study' : 'Учёба'}
+                {t.practice.modeStudy}
               </button>
               <button
                 type="button"
@@ -313,7 +338,7 @@ export function TopicSheet({
                 className={`topic-mode-btn t-callout ${isExamMode ? 'is-active' : ''}`}
                 onClick={() => onChangeMode && onChangeMode(true)}
               >
-                {l1 === 'uk' ? 'Іспит' : l1 === 'en' ? 'Exam' : 'Экзамен'}
+                {t.practice.modeExam}
               </button>
             </div>
           </div>
@@ -329,9 +354,7 @@ export function TopicSheet({
                   onFinishSession();
                 }}
               >
-                {isExamMode
-                  ? l1 === 'uk' ? 'Завершити частину' : l1 === 'en' ? 'Finish part' : 'Завершить часть'
-                  : l1 === 'uk' ? 'Завершити практику' : l1 === 'en' ? 'Finish practice' : 'Завершить практику'}
+                {isExamMode ? t.topicSheet.finishPart : t.topicSheet.finishPractice}
               </button>
             </div>
           ) : null}

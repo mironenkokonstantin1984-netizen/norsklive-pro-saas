@@ -20,7 +20,8 @@ import {
   type PracticePrefs
 } from '../../lib/prefs';
 import { applyDocumentLang } from '../../lib/documentLang';
-import { writePathPrefs } from '../../lib/path/storage';
+import { writePathPrefs, type PathL1 } from '../../lib/path/storage';
+import { getMessages } from '../../lib/i18n';
 import { VoiceNotice } from '../studio/VoiceNotice';
 import { FeedbackCard } from './FeedbackCard';
 import { TopicSheet } from './TopicSheet';
@@ -55,16 +56,21 @@ export const TOPIC_NAMES_RU: Record<ScenarioTopic, string> = {
   fritid: 'Свободное время'
 };
 
-export function getShortTopicName(scenario?: Scenario, module?: ModuleKey): string {
+export function getShortTopicName(
+  scenario?: Scenario,
+  module?: ModuleKey,
+  l1: PathL1 = 'ru'
+): string {
+  const t = getMessages(l1);
   if (scenario?.id?.startsWith('custom-') || scenario?.avatar === 'custom') {
-    return 'Своя тема';
+    return t.modules.custom;
   }
-  if (scenario?.topic && TOPIC_NAMES_RU[scenario.topic]) {
-    return TOPIC_NAMES_RU[scenario.topic];
+  if (scenario?.topic && t.topics[scenario.topic]) {
+    return t.topics[scenario.topic];
   }
-  if (module === 'jobbintervju') return 'Собеседование';
-  if (module === 'pensum') return 'Пенсум';
-  return 'Работа';
+  if (module === 'jobbintervju') return t.modules.jobbintervju;
+  if (module === 'pensum') return t.modules.pensum;
+  return t.topics.arbeid;
 }
 
 export interface PracticeScreenProps {
@@ -86,6 +92,7 @@ export function PracticeScreen({
   userEmail: _userEmail = null,
   showDrafts
 }: PracticeScreenProps) {
+  const [isExamModeState, setIsExamModeState] = useState(false);
   const {
     state,
     dispatch,
@@ -96,7 +103,10 @@ export function PracticeScreen({
     retryLastSubmission,
     selectScenario,
     applyCustomSource
-  } = useStudioState({ authEnabled, showDrafts });
+  } = useStudioState({ authEnabled, showDrafts, examMode: isExamModeState });
+
+  const uiL1: PathL1 = state.l1Lang === 'ua' ? 'uk' : state.l1Lang;
+  const t = getMessages(uiL1);
 
   const [prefs, setPrefs] = useState<PracticePrefs>(() => ({ ...DEFAULT_PRACTICE_PREFS }));
   const [showTranslation, setShowTranslation] = useState(false);
@@ -105,7 +115,7 @@ export function PracticeScreen({
   const [answerText, setAnswerText] = useState('');
   const [liveText, setLiveText] = useState('');
   const [examListenedCount, setExamListenedCount] = useState(0);
-  const [isExamModeState, setIsExamModeState] = useState(false);
+  const [examAnnouncement, setExamAnnouncement] = useState('');
   const [isTopicSheetOpen, setIsTopicSheetOpen] = useState(false);
   const [showFeedbackCard, setShowFeedbackCard] = useState(false);
   const prevCoachingCountRef = useRef(state.coachingHistory.length);
@@ -124,6 +134,23 @@ export function PracticeScreen({
   const chatStreamRef = useRef<HTMLDivElement | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const shouldFocusTextareaRef = useRef(false);
+  const textareaRefCallback = useCallback((node: HTMLTextAreaElement | null) => {
+    textareaRef.current = node;
+    if (node && shouldFocusTextareaRef.current) {
+      shouldFocusTextareaRef.current = false;
+      node.focus();
+    }
+  }, []);
+
+  const openAndFocusTextInput = useCallback(() => {
+    if (textareaRef.current) {
+      textareaRef.current.focus();
+    } else {
+      shouldFocusTextareaRef.current = true;
+    }
+    setShowTextInput(true);
+  }, []);
   const wasRecordingRef = useRef(false);
 
   // Client hydration flag
@@ -181,20 +208,21 @@ export function PracticeScreen({
   }, [state.l1Lang]);
 
   // Speech recognition integration
-  const onTranscriptChange = useCallback((text: string) => {
-    setAnswerText(text);
-    if (text) {
-      setShowTextInput(true);
-      setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 0);
-    }
-  }, []);
+  const onTranscriptChange = useCallback(
+    (text: string) => {
+      setAnswerText(text);
+      if (text) {
+        openAndFocusTextInput();
+      }
+    },
+    [openAndFocusTextInput]
+  );
 
   const onSubmitTranscript = useCallback(
     (transcript: string) => {
       void handleUserSubmission(transcript);
       setAnswerText('');
+      shouldFocusTextareaRef.current = false;
       setShowTextInput(false);
     },
     [handleUserSubmission]
@@ -222,11 +250,8 @@ export function PracticeScreen({
   );
 
   const onUnsupported = useCallback(() => {
-    setShowTextInput(true);
-    setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 0);
-  }, []);
+    openAndFocusTextInput();
+  }, [openAndFocusTextInput]);
 
   const { toggleMic } = useSpeechRecognition({
     inputText: answerText,
@@ -243,13 +268,10 @@ export function PracticeScreen({
   // Focus textarea when recording stops so learner can review
   useEffect(() => {
     if (wasRecordingRef.current && !state.isRecording) {
-      setShowTextInput(true);
-      setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 0);
+      openAndFocusTextInput();
     }
     wasRecordingRef.current = state.isRecording;
-  }, [state.isRecording]);
+  }, [state.isRecording, openAndFocusTextInput]);
 
   // When speech recognition is not supported or mic permission is denied, show text input
   useEffect(() => {
@@ -286,11 +308,8 @@ export function PracticeScreen({
   }, [latestAiReply, isExamModeState, examListenedCount, speakWithOrb]);
 
   const handleOpenTextInput = useCallback(() => {
-    setShowTextInput(true);
-    setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 0);
-  }, []);
+    openAndFocusTextInput();
+  }, [openAndFocusTextInput]);
 
   // Handle submitting learner's response
   const handleSendAnswer = useCallback(() => {
@@ -300,6 +319,7 @@ export function PracticeScreen({
 
     void handleUserSubmission(trimmed);
     setAnswerText('');
+    shouldFocusTextareaRef.current = false;
     setShowTextInput(false);
   }, [answerText, state.isThinking, handleUserSubmission]);
 
@@ -317,16 +337,70 @@ export function PracticeScreen({
 
   // Determine current exam part name if exam mode
   const examPartName = useMemo(() => {
-    if (state.examPart === 1) return 'Часть 1. Расскажите о себе';
-    if (state.examPart === 2) return 'Часть 2. Опишите картинку';
-    if (state.examPart === 3) return 'Часть 3. Разговор';
-    return `Часть ${state.examPart}`;
-  }, [state.examPart]);
+    if (state.examPart === 1) return t.practice.examPart1;
+    if (state.examPart === 2) return t.practice.examPart2;
+    if (state.examPart === 3) return t.practice.examPart3;
+    return t.practice.examPartOther(state.examPart);
+  }, [state.examPart, t]);
+
+  // Picture scenario for Exam Mode Part 2 when current scenario has no illustration
+  const examPictureScenario = useMemo(() => {
+    const norskproveScenarios = state.scenarios.norskprove || [];
+    const normalizedLevel = state.userLevel === 'A2' ? 'A2' : 'B1';
+    const topic = state.currentScenario?.topic;
+    return (
+      norskproveScenarios.find(
+        (s) => s.part === 'picture' && s.level === normalizedLevel && s.topic === topic && s.image
+      ) ||
+      norskproveScenarios.find((s) => s.part === 'picture' && s.level === normalizedLevel && s.image) ||
+      norskproveScenarios.find((s) => s.part === 'picture' && s.image) ||
+      null
+    );
+  }, [state.scenarios.norskprove, state.userLevel, state.currentScenario?.topic]);
+
+  const activeScenarioImage = isExamModeState
+    ? state.examPart === 2
+      ? state.currentScenario?.image || examPictureScenario?.image
+      : undefined
+    : state.currentScenario?.image;
+
+  // Reset exam announcement when exiting exam mode or switching scenario
+  useEffect(() => {
+    setExamAnnouncement('');
+  }, [isExamModeState, state.currentScenario?.id]);
+
+  // Auto-advance exam parts after 2 learner turns in Part 1 -> Part 2, and 2 more turns -> Part 3
+  useEffect(() => {
+    if (!isExamModeState || state.isThinking || state.coachError || state.quotaExceeded) {
+      return;
+    }
+    const lastMsg = state.chatHistory[state.chatHistory.length - 1];
+    if (!lastMsg || lastMsg.sender !== 'ai') {
+      return;
+    }
+    const userTurns = state.chatHistory.filter((m) => m.sender === 'user').length;
+    if (state.examPart === 1 && userTurns >= 2) {
+      dispatch({ type: 'SET_EXAM_PART', examPart: 2 });
+      setExamAnnouncement(t.practice.examPartTransition(t.practice.examPart2));
+    } else if (state.examPart === 2 && userTurns >= 4) {
+      dispatch({ type: 'SET_EXAM_PART', examPart: 3 });
+      setExamAnnouncement(t.practice.examPartTransition(t.practice.examPart3));
+    }
+  }, [
+    isExamModeState,
+    state.isThinking,
+    state.coachError,
+    state.quotaExceeded,
+    state.chatHistory,
+    state.examPart,
+    dispatch,
+    t
+  ]);
 
   // Short topic name in header
   const shortTopicName = useMemo(() => {
-    return getShortTopicName(state.currentScenario, state.currentModule);
-  }, [state.currentScenario, state.currentModule]);
+    return getShortTopicName(state.currentScenario, state.currentModule, uiL1);
+  }, [state.currentScenario, state.currentModule, uiL1]);
 
   // Nora companion orb status
   const noraStatus = useMemo(() => {
@@ -337,18 +411,18 @@ export function PracticeScreen({
   }, [state.isThinking, state.isRecording, state.isSpeaking]);
 
   const noraStatusText = useMemo(() => {
-    if (state.isThinking) return 'Нора: думает…';
-    if (state.isRecording) return 'Нора: слушает';
-    if (state.isSpeaking) return 'Нора: говорит';
-    return 'Нора';
-  }, [state.isThinking, state.isRecording, state.isSpeaking]);
+    if (state.isThinking) return t.practice.noraThinking;
+    if (state.isRecording) return t.practice.noraListening;
+    if (state.isSpeaking) return t.practice.noraSpeaking;
+    return t.practice.noraIdle;
+  }, [state.isThinking, state.isRecording, state.isSpeaking, t]);
 
   // MicButton label
   const micButtonLabel = useMemo(() => {
-    if (state.isThinking) return 'Думаю…';
-    if (state.isRecording) return 'Готово';
-    return 'Говорить';
-  }, [state.isThinking, state.isRecording]);
+    if (state.isThinking) return t.practice.micThinking;
+    if (state.isRecording) return t.practice.micDone;
+    return t.practice.micSpeak;
+  }, [state.isThinking, state.isRecording, t]);
 
   const hasPriorTurns = state.chatHistory.length > 1;
 
@@ -429,11 +503,8 @@ export function PracticeScreen({
     if (latestUserReply?.norsk) {
       setAnswerText(latestUserReply.norsk);
     }
-    setShowTextInput(true);
-    setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 0);
-  }, [latestUserReply]);
+    openAndFocusTextInput();
+  }, [latestUserReply, openAndFocusTextInput]);
 
   const finishSessionAndShowResult = useCallback(() => {
     const feedbacks: CoachFeedback[] = [];
@@ -464,7 +535,7 @@ export function PracticeScreen({
     const resultData: PracticeResultData = {
       id: `session-${Date.now()}`,
       scenarioId: state.currentScenario?.id || 'standard',
-      scenarioTitle: state.currentScenario?.title || 'Практика',
+      scenarioTitle: state.currentScenario?.title || t.practice.pageTitle,
       topicTitle: shortTopicName,
       module: state.currentModule,
       isExam: isExamModeState,
@@ -479,10 +550,32 @@ export function PracticeScreen({
     };
 
     savePracticeResult(resultData);
+
+    if (authEnabled && typeof globalThis.fetch === 'function') {
+      void globalThis
+        .fetch('/api/sessions/finish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scoreJson: {
+              criteria,
+              learnerTurnCount: learnerTurns.length,
+              hasEnoughData,
+              isExam: isExamModeState,
+              examPart: state.examPart
+            }
+          }),
+          keepalive: true
+        })
+        .catch(() => {
+          // Best-effort server session completion.
+        });
+    }
+
     if (typeof window !== 'undefined') {
       window.location.assign('/practice/result');
     }
-  }, [state, isExamModeState]);
+  }, [authEnabled, state, isExamModeState, shortTopicName, t.practice.pageTitle]);
 
   return (
     <div
@@ -491,11 +584,11 @@ export function PracticeScreen({
       data-hydrated={mounted ? 'true' : undefined}
     >
       {/* Accessible h1 */}
-      <h1 className="visually-hidden">Практика</h1>
+      <h1 className="visually-hidden">{t.practice.pageTitle}</h1>
 
       {/* TOP HEADER */}
       <header className="practice-header topbar" role="banner">
-        <a href="/" className="practice-back-btn" aria-label="Назад">
+        <a href="/" className="practice-back-btn" aria-label={t.common.back}>
           ‹
         </a>
 
@@ -506,9 +599,9 @@ export function PracticeScreen({
             onClick={() => setIsTopicSheetOpen(true)}
             aria-haspopup="dialog"
             aria-expanded={isTopicSheetOpen}
-            aria-label="Выбор темы"
+            aria-label={t.practice.selectTopicLabel}
           >
-            {shortTopicName} · {isExamModeState ? 'Экзамен' : 'Учёба'}
+            {shortTopicName} · {isExamModeState ? t.practice.modeExam : t.practice.modeStudy}
           </button>
           {isExamModeState && (
             <span className="practice-header-part t-caption">{examPartName}</span>
@@ -516,7 +609,7 @@ export function PracticeScreen({
         </div>
 
         <div className="practice-header-right">
-          <div className="practice-header-timer t-caption" aria-label="Таймер">
+          <div className="practice-header-timer t-caption" aria-label={t.practice.timerLabel}>
             {formatTimer(state.timerSeconds)}
           </div>
         </div>
@@ -559,27 +652,27 @@ export function PracticeScreen({
         {/* Browser without speech recognition support notice */}
         {!isSpeechSupported && (
           <div className="practice-state-card hint" role="note">
-            <p className="t-body">{NO_SPEECH_SUPPORT_MESSAGE}</p>
+            <p className="t-body">{t.practice.noSpeechSupport}</p>
           </div>
         )}
 
         {/* Microphone permission blocked notice */}
         {state.micStatusText === MIC_MESSAGES.notAllowed && (
           <div className="practice-state-card error" role="alert">
-            <p className="t-body">{NO_MIC_PERMISSION_MESSAGE}</p>
+            <p className="t-body">{t.practice.noMicPermission}</p>
           </div>
         )}
 
         {/* Coach unavailable calm error card */}
         {state.coachError && (
           <div className="practice-state-card error" role="alert" data-testid="coachErrorCard">
-            <p className="t-body">{COACH_UNAVAILABLE_MESSAGE}</p>
+            <p className="t-body">{t.practice.coachUnavailable}</p>
             <button
               type="button"
               className="practice-outline-btn coach-retry-btn t-callout"
               onClick={retryLastSubmission}
             >
-              Повторить
+              {t.practice.retry}
             </button>
           </div>
         )}
@@ -593,17 +686,15 @@ export function PracticeScreen({
             data-testid="dailyLimitCard"
           >
             <h3 id="dailyLimitCardTitle" className="t-callout">
-              На сегодня бесплатные ответы закончились
+              {t.practice.limitTitle}
             </h3>
-            <p className="t-body">
-              Лимит бесплатных ответов — {state.quotaExceeded.limit} в день. Завтра лимит обновится.
-            </p>
+            <p className="t-body">{t.practice.limitBody(state.quotaExceeded.limit)}</p>
             <button
               type="button"
               className="practice-outline-btn t-callout"
               onClick={dismissLimitCard}
             >
-              Понятно
+              {t.practice.limitDismiss}
             </button>
           </div>
         )}
@@ -612,24 +703,24 @@ export function PracticeScreen({
         {latestAiReply && (
           <section
             className={`practice-examiner-block msg-ai ${!isExamModeState && showFeedbackCard ? 'is-collapsed' : ''}`}
-            aria-label="Реплика экзаменатора"
+            aria-label={t.practice.examinerRegion}
           >
-            {/* Image illustration if scenario has image */}
-            {state.currentScenario?.image && (!isExamModeState || state.examPart === 2) && (
+            {/* Image illustration if scenario has image (or exam Part 2 picture fallback) */}
+            {activeScenarioImage && (
               <div className="practice-image-wrap" data-testid="scenarioImageWrapper">
                 <ScenarioIllustration
-                  src={state.currentScenario.image.src}
-                  alt={state.currentScenario.image.alt_nb}
+                  src={activeScenarioImage.src}
+                  alt={activeScenarioImage.alt_nb}
                   className="practice-image"
                 />
               </div>
             )}
 
             <div className="practice-examiner-header">
-              <span className="practice-examiner-badge t-caption">Экзаменатор</span>
+              <span className="practice-examiner-badge t-caption">{t.practice.examinerBadge}</span>
               {latestAiReply.isExample && (
                 <span className="msg-example-label t-caption" data-testid="exampleAnswerLabel">
-                  Пример ответа
+                  {t.practice.exampleAnswer}
                 </span>
               )}
             </div>
@@ -641,7 +732,7 @@ export function PracticeScreen({
             {/* Translation disclosure (learning mode only) */}
             {!isExamModeState && showTranslation && (
               <p className="practice-examiner-translation t-body">
-                {latestAiReply.l1 || 'Перевод недоступен'}
+                {latestAiReply.l1 || t.practice.translationUnavailable}
               </p>
             )}
 
@@ -654,7 +745,7 @@ export function PracticeScreen({
                   onClick={() => setShowTranslation((prev) => !prev)}
                   aria-expanded={showTranslation}
                 >
-                  Перевод
+                  {t.practice.translation}
                 </button>
               )}
 
@@ -663,9 +754,9 @@ export function PracticeScreen({
                 className="practice-text-btn t-callout"
                 onClick={handleListen}
                 disabled={isExamModeState && examListenedCount >= 1}
-                aria-label="Слушать"
+                aria-label={t.common.listen}
               >
-                Слушать
+                {t.common.listen}
               </button>
 
               {hasPriorTurns && (
@@ -673,9 +764,9 @@ export function PracticeScreen({
                   type="button"
                   className="practice-text-btn t-callout"
                   onClick={() => setShowHistory(true)}
-                  aria-label="История"
+                  aria-label={t.practice.history}
                 >
-                  История
+                  {t.practice.history}
                 </button>
               )}
             </div>
@@ -683,7 +774,7 @@ export function PracticeScreen({
         )}
 
         {/* LEARNER BLOCK & DOCK */}
-        <section className="practice-learner-block" aria-label="Ваш ответ">
+        <section className="practice-learner-block" aria-label={t.practice.learnerRegion}>
           {/* Live recording status announcement */}
           <div className="visually-hidden" aria-live="polite">
             {state.isRecording ? MIC_RECORDING_HINT : ''}
@@ -694,6 +785,7 @@ export function PracticeScreen({
               <FeedbackCard
                 feedback={latestCoachFeedback}
                 learnerText={latestUserReply?.norsk}
+                l1={uiL1}
                 onNext={handleNextFeedback}
                 onRepeat={handleRepeatFeedback}
                 onSpeak={speakWithOrb}
@@ -705,15 +797,15 @@ export function PracticeScreen({
               {showTextInput && (
                 <div className="practice-answer-card">
                   <label htmlFor="userSpeechInput" className="practice-examiner-badge t-caption">
-                    Ваш ответ
+                    {t.practice.answerLabel}
                   </label>
                   <textarea
-                    ref={textareaRef}
+                    ref={textareaRefCallback}
                     id="userSpeechInput"
                     className="practice-answer-input t-body"
                     value={answerText}
                     onChange={(e) => setAnswerText(e.target.value)}
-                    placeholder="Напишите ответ на норвежском..."
+                    placeholder={t.practice.answerPlaceholder}
                     lang="nb"
                     rows={3}
                   />
@@ -724,7 +816,7 @@ export function PracticeScreen({
                     onClick={handleSendAnswer}
                     disabled={state.isThinking}
                   >
-                    Отправить
+                    {t.practice.send}
                   </button>
                 </div>
               )}
@@ -767,7 +859,7 @@ export function PracticeScreen({
                     className="practice-text-btn t-callout"
                     onClick={handleOpenTextInput}
                   >
-                    Написать ответ
+                    {t.practice.writeAnswer}
                   </button>
                 )}
               </div>
@@ -783,11 +875,18 @@ export function PracticeScreen({
             onClick={jumpToNewest}
           >
             <ArrowDown size={16} strokeWidth={2} aria-hidden="true" />
-            <span>Новые сообщения</span>
+            <span>{t.practice.newMessages}</span>
           </button>
         )}
         <div className="visually-hidden" aria-live="polite">
           {announcement}
+        </div>
+        <div
+          className="visually-hidden"
+          aria-live="polite"
+          data-testid="examPartAnnouncement"
+        >
+          {examAnnouncement}
         </div>
       </main>
 
@@ -808,7 +907,7 @@ export function PracticeScreen({
           }
         }}
         targetLevel={state.userLevel === 'A2' ? 'A2' : 'B1'}
-        l1={state.l1Lang === 'ua' ? 'uk' : state.l1Lang}
+        l1={uiL1}
         isExamMode={isExamModeState}
         onChangeMode={(examMode) => {
           setIsExamModeState(examMode);
@@ -836,26 +935,26 @@ export function PracticeScreen({
           >
             <div className="practice-sheet-header">
               <h2 id="practiceHistoryTitle" className="t-callout">
-                История диалога
+                {t.practice.historyTitle}
               </h2>
               <button
                 type="button"
                 className="practice-text-btn t-callout"
                 onClick={() => setShowHistory(false)}
-                aria-label="Закрыть историю"
+                aria-label={t.practice.closeHistory}
               >
-                Закрыть
+                {t.common.close}
               </button>
             </div>
 
             <div className="practice-history-list">
               {state.chatHistory.length === 0 ? (
-                <p className="t-body">{EMPTY_HISTORY_MESSAGE}</p>
+                <p className="t-body">{t.practice.emptyHistory}</p>
               ) : (
                 state.chatHistory.map((item, idx) => (
                   <div key={idx} className="practice-history-item">
                     <span className="practice-history-sender t-caption">
-                      {item.sender === 'ai' ? 'Экзаменатор' : 'Вы'}
+                      {item.sender === 'ai' ? t.practice.examinerBadge : t.practice.senderYou}
                     </span>
                     <p className="practice-history-text t-body" lang="nb">
                       {item.norsk}

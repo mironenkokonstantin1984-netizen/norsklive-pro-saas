@@ -561,22 +561,26 @@ export function buildCustomScenarioFromText(raw: string, userLevel: CefrLevel): 
 
   return {
     id: 'custom-' + Date.now(),
-    title: 'Кастомный тренажёр: ' + raw.slice(0, 34) + '...',
+    title: 'Своя тема: ' + raw.slice(0, 34) + (raw.length > 34 ? '...' : ''),
     level: userLevel,
-    badge: 'Kopinor-Safe Custom',
+    badge: 'Своя тема',
     avatar: 'custom',
-    partnerName: 'AI Sparringpartner (Персональный сценарий)',
-    partnerRole: 'Динамический телесуфлёр по твоим словам и источнику',
+    partnerName: 'Nora',
+    partnerRole: 'Samtalepartner',
     description: raw.slice(0, 130),
     sourceText: raw,
     targetWords: resolvedTargets,
-    openingLine: `Jeg har lagt inn dine ${targetWords.length} målord i teleprompteren! La oss starte rollespillet. Hvordan vil du bruke «${(targetWords[0] && targetWords[0].word) || 'arbeidsmiljø'}» for å beskrive din erfaring eller mening her?`,
-    openingTranslation: `Я загрузил твои целевые слова (${targetWords.length} шт.) в телесуфлёр! Давай начнём ролевую тренировку. Как ты используешь первое слово в своём ответе?`,
-    openingUa: `Я завантажив твої цільові слова (${targetWords.length} шт.) у телесуфлер! Давай почнемо рольове тренування.`,
-    openingEn: `I loaded your ${targetWords.length} target words into the teleprompter! Let us begin the roleplay.`,
+    openingLine:
+      'Takk for teksten! La oss snakke om dette temaet. Kan du kort fortelle hva teksten handler om, og hva du synes er viktigst?',
+    openingTranslation:
+      'Спасибо за текст! Давайте обсудим эту тему. Можете коротко рассказать, о чём текст и что вы считаете самым важным?',
+    openingUa:
+      'Дякую за текст! Обговорімо цю тему. Можете коротко розповісти, про що текст і що ви вважаєте найважливішим?',
+    openingEn:
+      'Thanks for the text! Let us talk about this topic. Can you briefly explain what the text is about and what you think is most important?',
     hints: [
       {
-        label: 'Использовать слово №1 + №2 (B1/B2)',
+        label: 'Использовать ключевое слово (B1/B2)',
         norsk: `Det er avgjørende å ta hensyn til ${(targetWords[0] && targetWords[0].word) || 'dette'}, spesielt i kombinasjon med ${(targetWords[1] && targetWords[1].word) || 'praksis'}.`,
         ru: 'Критически важно учитывать первое понятие, особенно в сочетании со вторым.',
         ua: 'Критично важливо враховувати перше поняття, особливо в поєднанні з другим.',
@@ -637,9 +641,14 @@ function createInitialStudioState(base: StudioState): StudioState {
 export interface UseStudioStateOptions {
   authEnabled?: boolean;
   showDrafts?: boolean;
+  examMode?: boolean;
 }
 
-export function useStudioState({ authEnabled = false, showDrafts }: UseStudioStateOptions = {}) {
+export function useStudioState({
+  authEnabled = false,
+  showDrafts,
+  examMode = false
+}: UseStudioStateOptions = {}) {
   const effectiveShowDrafts =
     showDrafts !== undefined ? showDrafts : shouldShowDraftScenarios();
   const baseState: StudioState = {
@@ -877,10 +886,19 @@ export function useStudioState({ authEnabled = false, showDrafts }: UseStudioSta
       dispatch({ type: 'SET_MIC_STATUS', text: THINKING_MIC_STATUS });
 
       try {
+        const effectivePart: 'presentation' | 'picture' | 'conversation' | undefined = examMode
+          ? state.examPart === 1
+            ? 'presentation'
+            : state.examPart === 2
+              ? 'picture'
+              : 'conversation'
+          : sc?.part;
+
         const result = await postCoach({
           module: state.currentModule,
           scenarioId: sc ? sc.id : 'np-b1b2-velferd-hjemmekontor',
           level: state.userLevel,
+          part: effectivePart,
           l1: state.l1Lang,
           persona: state.agentPersona,
           userText: cleanText,
@@ -957,6 +975,8 @@ export function useStudioState({ authEnabled = false, showDrafts }: UseStudioSta
       state.userLevel,
       state.l1Lang,
       state.agentPersona,
+      state.examPart,
+      examMode,
       speakWithOrb
     ]
   );

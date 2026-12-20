@@ -280,4 +280,97 @@ describe('PracticeScreen (/practice, Issue #53)', () => {
     // Ensure short topic name is used (not raw Norwegian scenario title)
     expect(title?.textContent).not.toContain('Presentasjon:');
   });
+
+  it('13. Exam mode auto-advances Part 1 -> Part 2 (shows picture & aria-live) -> Part 3 and forwards part to postCoach', async () => {
+    const postCoachSpy = vi.spyOn(coachClient, 'postCoach').mockResolvedValue({
+      reply_norsk: 'Takk! Fortell litt mer.',
+      reply_l1: 'Спасибо! Расскажите ещё немного.',
+      feedback: {
+        status: 'ok',
+        praise_l1: 'Отлично!',
+        level_estimate: 'B1',
+        errors: []
+      },
+      next_hints: []
+    });
+
+    window.localStorage.setItem('norsklive_prefs', JSON.stringify({ examMode: true }));
+    render(<PracticeScreen authEnabled={false} />);
+
+    // Initially Part 1
+    expect(screen.getByText('Часть 1. Расскажите о себе')).toBeTruthy();
+    expect(screen.queryByTestId('scenarioImageWrapper')).toBeNull();
+
+    const submitTurn = async (text: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Написать ответ' }));
+      const input = screen.getByPlaceholderText('Напишите ответ на норвежском...');
+      fireEvent.change(input, { target: { value: text } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+      });
+    };
+
+    // Turns 1 & 2 -> Part 1 sent as 'presentation', auto-advances to Part 2
+    await submitTurn('Jeg heter Anna.');
+    await submitTurn('Jeg jobber som lærer.');
+
+    expect(postCoachSpy.mock.calls[0][0].part).toBe('presentation');
+    expect(postCoachSpy.mock.calls[1][0].part).toBe('presentation');
+    expect(await screen.findByText('Часть 2. Опишите картинку')).toBeTruthy();
+    expect(screen.getByTestId('scenarioImageWrapper')).toBeTruthy();
+    expect(screen.getByTestId('examPartAnnouncement').textContent).toContain(
+      'Часть 2. Опишите картинку'
+    );
+
+    // Turns 3 & 4 -> Part 2 sent as 'picture', auto-advances to Part 3
+    await submitTurn('På bildet ser jeg et kontor.');
+    await submitTurn('Det sitter to personer der.');
+
+    expect(postCoachSpy.mock.calls[2][0].part).toBe('picture');
+    expect(postCoachSpy.mock.calls[3][0].part).toBe('picture');
+    expect(await screen.findByText('Часть 3. Разговор')).toBeTruthy();
+    expect(screen.getByTestId('examPartAnnouncement').textContent).toContain('Часть 3. Разговор');
+
+    // Turn 5 -> Part 3 sent as 'conversation'
+    await submitTurn('Jeg liker å samarbeide.');
+    expect(postCoachSpy.mock.calls[4][0].part).toBe('conversation');
+  });
+
+  it('14. buildCustomScenarioFromText uses clean Bokmål without legacy jargon', async () => {
+    const { buildCustomScenarioFromText } = await import(
+      '../src/components/studio/useStudioState'
+    );
+    const scenario = buildCustomScenarioFromText(
+      'Vi søker en motivert medarbeider til butikken i Oslo.',
+      'B1'
+    );
+    expect(scenario.openingLine).not.toMatch(/teleprompteren/i);
+    expect(scenario.badge).not.toMatch(/Kopinor/i);
+    expect(scenario.partnerName).not.toMatch(/Sparringpartner/i);
+    expect(scenario.openingLine).toContain('Takk for teksten!');
+  });
+
+  it('15. Opening text input focuses synchronously and does not steal focus back via timers', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<PracticeScreen authEnabled={false} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Написать ответ' }));
+
+      const input = container.querySelector('#userSpeechInput') as HTMLTextAreaElement;
+      const sendBtn = container.querySelector('#sendSpeechBtn') as HTMLButtonElement;
+      expect(input).toBeTruthy();
+      expect(sendBtn).toBeTruthy();
+      expect(document.activeElement).toBe(input);
+
+      sendBtn.focus();
+      expect(document.activeElement).toBe(sendBtn);
+
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(document.activeElement).toBe(sendBtn);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -130,6 +130,7 @@ export interface AppMessages {
     historyTitle: string;
     closeHistory: string;
     senderYou: string;
+    liveVoiceBeta: string;
   };
   feedback: {
     regionLabel: string;
@@ -385,7 +386,8 @@ const MESSAGES_RU: AppMessages = {
     newMessages: 'Новые сообщения',
     historyTitle: 'История диалога',
     closeHistory: 'Закрыть историю',
-    senderYou: 'Вы'
+    senderYou: 'Вы',
+    liveVoiceBeta: 'Живой разговор (Beta)'
   },
   feedback: {
     regionLabel: 'Разбор ответа',
@@ -637,7 +639,8 @@ const MESSAGES_UK: AppMessages = {
     newMessages: 'Нові повідомлення',
     historyTitle: 'Історія діалогу',
     closeHistory: 'Закрити історію',
-    senderYou: 'Ви'
+    senderYou: 'Ви',
+    liveVoiceBeta: 'Жива розмова (Beta)'
   },
   feedback: {
     regionLabel: 'Розбір відповіді',
@@ -889,7 +892,8 @@ const MESSAGES_EN: AppMessages = {
     newMessages: 'New messages',
     historyTitle: 'Conversation history',
     closeHistory: 'Close history',
-    senderYou: 'You'
+    senderYou: 'You',
+    liveVoiceBeta: 'Live voice call (Beta)'
   },
   feedback: {
     regionLabel: 'Answer feedback',

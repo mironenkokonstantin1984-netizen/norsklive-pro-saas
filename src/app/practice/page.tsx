@@ -1,7 +1,9 @@
 import { PracticeScreen } from '../../components/practice/PracticeScreen';
 import { getSessionUser, isAuthEnabled } from '../../server/auth';
 import { shouldShowDraftScenarios } from '../../content/scenarios/visibility';
+import { isLiveLabEnabled } from '../../server/live/config';
 
+export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Практика · NorskLive' };
 
 export default async function PracticeRoutePage() {
@@ -13,6 +15,7 @@ export default async function PracticeRoutePage() {
       authEnabled={authEnabled}
       userEmail={user?.email ?? null}
       showDrafts={showDrafts}
+      liveLabEnabled={isLiveLabEnabled()}
     />
   );
 }

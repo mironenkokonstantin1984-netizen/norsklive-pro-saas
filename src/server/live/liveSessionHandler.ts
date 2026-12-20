@@ -121,7 +121,7 @@ export function createLiveSessionHandler(
         mode: parsed.data.mode
       });
 
-      const speechEntry = voice ? { language: 'nb-NO', voice } : { language: 'nb-NO' };
+      const speechEntry = { voice, language: 'nb-NO' };
 
       const createRes = await fetchFn(`${baseUrl}/interactions`, {
         method: 'POST',

@@ -7,16 +7,29 @@ import { createLiveCompleteHandler } from '../src/server/live/liveCompleteHandle
 import { createLiveEvaluateHandler } from '../src/server/live/liveEvaluateHandler';
 import { resolveLiveBaseUrl } from '../src/server/live/config';
 import { clearLiveSessions, getLiveSession, setLiveSession } from '../src/server/live/sessionStore';
+import { applyLiveDataChannelEvent, type LiveEventState } from '../src/lib/live/useGeminiLive';
 import type { RateLimitCheckFn } from '../src/server/rateLimit';
 
 const alwaysDenyRateLimit: RateLimitCheckFn = Object.assign(() => false, {
   hits: new Map<string, { count: number; resetAt: number }>()
 });
 
+function initialEventState(): LiveEventState {
+  return {
+    status: 'listening',
+    error: null,
+    reconnectNotice: false,
+    transcript: [],
+    activeTranscriptIds: { user: null, ai: null },
+    turnSeq: 0
+  };
+}
+
 describe('Gemini Live 1 server handlers and security invariants', () => {
   const originalKey = process.env.GEMINI_API_KEY;
   const originalModel = process.env.GEMINI_MODEL;
   const originalLiveModel = process.env.GEMINI_LIVE_MODEL;
+  const originalLiveVoice = process.env.GEMINI_LIVE_VOICE;
   const originalBaseUrl = process.env.GEMINI_API_BASE_URL;
 
   beforeEach(() => {
@@ -24,6 +37,7 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     process.env.GEMINI_API_KEY = 'test-live-secret-key';
     delete process.env.GEMINI_MODEL;
     delete process.env.GEMINI_LIVE_MODEL;
+    delete process.env.GEMINI_LIVE_VOICE;
     delete process.env.GEMINI_API_BASE_URL;
   });
 
@@ -36,6 +50,8 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     else process.env.GEMINI_MODEL = originalModel;
     if (originalLiveModel === undefined) delete process.env.GEMINI_LIVE_MODEL;
     else process.env.GEMINI_LIVE_MODEL = originalLiveModel;
+    if (originalLiveVoice === undefined) delete process.env.GEMINI_LIVE_VOICE;
+    else process.env.GEMINI_LIVE_VOICE = originalLiveVoice;
     if (originalBaseUrl === undefined) delete process.env.GEMINI_API_BASE_URL;
     else process.env.GEMINI_API_BASE_URL = originalBaseUrl;
   });
@@ -104,7 +120,7 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     ).toThrow();
   });
 
-  it('creates store:false interaction and server-held auth_token without leaking secret to client', async () => {
+  it('creates store:false interaction with default voice Fola (nb-NO) and server-held auth_token', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -147,19 +163,140 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     expect(JSON.stringify(body)).not.toContain('ephemeral_secret_hex');
     expect(JSON.stringify(body)).not.toContain('test-live-secret-key');
 
-    // First call: POST /interactions with store: false and x-goog-api-key header
     const [createUrl, createInit] = fetchMock.mock.calls[0];
     expect(String(createUrl)).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
     expect((createInit?.headers as Record<string, string>)['x-goog-api-key']).toBe(
       'test-live-secret-key'
     );
-    const createPayload = JSON.parse(String(createInit?.body)) as Record<string, unknown>;
+    const createPayload = JSON.parse(String(createInit?.body)) as {
+      store?: boolean;
+      model?: string;
+      system_instruction?: string;
+      generation_config?: { speech_config?: Array<{ voice: string; language: string }> };
+    };
     expect(createPayload.store).toBe(false);
     expect(createPayload.model).toBe('gemini-live-1');
+    expect(createPayload.generation_config?.speech_config).toEqual([
+      { voice: 'Fola', language: 'nb-NO' }
+    ]);
     expect(String(createPayload.system_instruction)).toContain('Eksamensmodus');
 
-    // Second call: ephemeral token stored only server-side
     expect(getLiveSession('inter_123')?.authToken).toBe('auth_tokens/ephemeral_secret_hex');
+  });
+
+  it('stateless POST /api/live/webrtc creates interaction + exchanges SDP in one serverless call without leaking secrets', async () => {
+    const countCall = vi.fn().mockResolvedValue(undefined);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'inter_stateless_1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ answer_sdp: 'v=0\r\nstateless-answer' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      );
+
+    const handler = createLiveWebrtcHandler({
+      liveEnabled: () => true,
+      authEnabled: () => true,
+      getUser: async () => ({ id: 'user-live' }),
+      quota: async () => ({ allowed: true, used: 0, limit: 20, plan: 'free' }),
+      countCall,
+      fetchImpl: fetchMock as unknown as typeof globalThis.fetch
+    });
+
+    const res = await handler(
+      new Request('http://localhost/api/live/webrtc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scenarioId: 'arbeid-pres-b1',
+          level: 'B1',
+          l1: 'uk',
+          mode: 'study',
+          sdp: 'v=0\r\noffer'
+        })
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as Record<string, unknown>;
+    expect(data.interactionId).toBe('inter_stateless_1');
+    expect(data.model).toBe('gemini-live-1');
+    expect(data.type).toBe('answer');
+    expect(data.sdp).toBe('v=0\r\nstateless-answer');
+    expect(typeof data.openingLine).toBe('string');
+    expect(JSON.stringify(data)).not.toContain('test-live-secret-key');
+    expect(countCall).toHaveBeenCalledTimes(1);
+    expect(countCall).toHaveBeenCalledWith('user-live');
+
+    const [createUrl, createInit] = fetchMock.mock.calls[0];
+    expect(String(createUrl)).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
+    const createBody = JSON.parse(String(createInit?.body)) as {
+      store?: boolean;
+      model?: string;
+      generation_config?: { speech_config?: Array<{ voice: string; language: string }> };
+    };
+    expect(createBody.store).toBe(false);
+    expect(createBody.model).toBe('gemini-live-1');
+    expect(createBody.generation_config?.speech_config).toEqual([
+      { voice: 'Fola', language: 'nb-NO' }
+    ]);
+
+    const [webrtcUrl, webrtcInit] = fetchMock.mock.calls[1];
+    expect(String(webrtcUrl)).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/interactions/inter_stateless_1:webrtc'
+    );
+    expect((webrtcInit?.headers as Record<string, string>)['x-goog-api-key']).toBe(
+      'test-live-secret-key'
+    );
+    expect(JSON.parse(String(webrtcInit?.body))).toEqual({ offer_sdp: 'v=0\r\noffer' });
+  });
+
+  it('stateless POST /api/live/webrtc best-effort cancels interaction if :webrtc exchange fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'inter_orphan_1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      )
+      .mockResolvedValueOnce(new Response('{}', { status: 502 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+
+    const handler = createLiveWebrtcHandler({
+      liveEnabled: () => true,
+      authEnabled: () => false,
+      fetchImpl: fetchMock as unknown as typeof globalThis.fetch
+    });
+
+    const res = await handler(
+      new Request('http://localhost/api/live/webrtc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scenarioId: 'arbeid-pres-b1',
+          level: 'A2',
+          l1: 'ru',
+          mode: 'exam',
+          sdp: 'v=0\r\noffer'
+        })
+      })
+    );
+
+    expect(res.status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[2][0])).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/interactions/inter_orphan_1:cancel'
+    );
+    expect(fetchMock.mock.calls[2][1]?.method).toBe('POST');
   });
 
   it('rejects bad inputs (400), missing key (503 with safe log), and rate limit (429)', async () => {
@@ -213,7 +350,7 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     ).toBe(429);
   });
 
-  it('webrtc handler blocks path traversal (400), unknown session (404), and proxies offer_sdp -> answer_sdp', async () => {
+  it('legacy webrtc handler blocks path traversal (400), unknown session (404), and proxies offer_sdp -> answer_sdp', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(JSON.stringify({ answer_sdp: 'v=0\r\nanswer' }), {
         status: 200,
@@ -227,7 +364,6 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
       fetchImpl: fetchMock as unknown as typeof globalThis.fetch
     });
 
-    // Path traversal rejected
     expect(
       (
         await handler(
@@ -240,7 +376,6 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
       ).status
     ).toBe(400);
 
-    // Unknown session returns 404
     expect(
       (
         await handler(
@@ -284,9 +419,7 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
       expiresAt: Date.now() + 60_000
     });
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(new Response('{}', { status: 200 }));
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
 
     const handler = createLiveCompleteHandler({
       liveEnabled: () => true,
@@ -310,6 +443,30 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     expect(fetchMock.mock.calls[0][1]?.method).toBe('DELETE');
     expect(String(fetchMock.mock.calls[1][0])).toBe(
       'https://generativelanguage.googleapis.com/v1beta/interactions/inter_end:cancel'
+    );
+  });
+
+  it('complete handler cancels interaction even on a cold serverless instance (empty store)', async () => {
+    clearLiveSessions();
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+
+    const handler = createLiveCompleteHandler({
+      liveEnabled: () => true,
+      authEnabled: () => false,
+      fetchImpl: fetchMock as unknown as typeof globalThis.fetch
+    });
+
+    const res = await handler(
+      new Request('http://localhost/api/live/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interactionId: 'inter_cold_instance' })
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/interactions/inter_cold_instance:cancel'
     );
   });
 
@@ -391,6 +548,135 @@ describe('Gemini Live 1 server handlers and security invariants', () => {
     };
     expect(evalPayload.generationConfig?.temperature).toBeUndefined();
     expect(evalPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+  });
+
+  it('applyLiveDataChannelEvent parses official output.transcript.* (transcript_id + source) and lifecycle events', () => {
+    let state = initialEventState();
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.transcript.start',
+        transcript_id: 'tr-user-1',
+        source: 'user'
+      }),
+      100
+    );
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.transcript.delta',
+        transcript_id: 'tr-user-1',
+        source: 'user',
+        transcription_type: 'interim',
+        delta: 'Jeg bor i'
+      }),
+      110
+    );
+    expect(state.transcript[0]).toMatchObject({
+      id: 'tr-user-1',
+      speaker: 'user',
+      text: 'Jeg bor i',
+      isFinal: false
+    });
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.transcript.stop',
+        transcript_id: 'tr-user-1',
+        source: 'user',
+        text: 'Jeg bor i Oslo.'
+      }),
+      120
+    );
+    expect(state.transcript[0]).toMatchObject({
+      id: 'tr-user-1',
+      speaker: 'user',
+      text: 'Jeg bor i Oslo.',
+      isFinal: true
+    });
+
+    // Model reply streamed in two final deltas
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.audio.start'
+      })
+    );
+    expect(state.status).toBe('speaking');
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.transcript.delta',
+        transcript_id: 'tr-ai-1',
+        source: 'model',
+        transcription_type: 'final',
+        delta: 'Så fint! '
+      }),
+      130
+    );
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.transcript.delta',
+        transcript_id: 'tr-ai-1',
+        source: 'model',
+        transcription_type: 'final',
+        delta: 'Hvor jobber du?'
+      }),
+      140
+    );
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({
+        event_type: 'output.transcript.stop',
+        transcript_id: 'tr-ai-1',
+        source: 'model'
+      }),
+      150
+    );
+    expect(state.transcript[1]).toMatchObject({
+      id: 'tr-ai-1',
+      speaker: 'ai',
+      text: 'Så fint! Hvor jobber du?',
+      isFinal: true
+    });
+
+    state = applyLiveDataChannelEvent(state, JSON.stringify({ event_type: 'output.interrupted' }));
+    expect(state.status).toBe('listening');
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({ event_type: 'interaction.status_update', status: 'in_progress' })
+    );
+    expect(state.status).toBe('thinking');
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({ event_type: 'interaction.status_update', status: 'idle' })
+    );
+    expect(state.status).toBe('listening');
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({ event_type: 'interaction.requires_reconnection' })
+    );
+    expect(state.reconnectNotice).toBe(true);
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({ event_type: 'interaction.status_update', status: 'completed' })
+    );
+    expect(state.status).toBe('ended');
+
+    state = applyLiveDataChannelEvent(
+      state,
+      JSON.stringify({ event_type: 'error', error: { code: 'internal_secret_detail' } })
+    );
+    expect(state.status).toBe('error');
+    expect(state.error).not.toContain('internal_secret_detail');
   });
 
   it('static security scan: client Live Lab files contain no Google API URLs, SDKs, or keys', () => {

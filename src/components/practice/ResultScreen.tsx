@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { Download, Plus, Check } from 'lucide-react';
 import { ScoreBar } from '../studio/ScoreBar';
 import {
@@ -8,24 +8,40 @@ import {
   addWordToDeck,
   buildPracticeResultMarkdown
 } from '../../lib/practice/resultData';
+import { readPathPrefs, type PathL1 } from '../../lib/path/storage';
+import { getMessages } from '../../lib/i18n';
 import './practice.css';
 
 export interface ResultScreenProps {
   result: PracticeResultData;
+  l1?: PathL1;
 }
 
-export function ResultScreen({ result }: ResultScreenProps) {
+export function ResultScreen({ result, l1: l1Prop }: ResultScreenProps) {
   const [addedWords, setAddedWords] = useState<Set<string>>(new Set());
+  const [l1State, setL1State] = useState<PathL1>(l1Prop ?? 'ru');
+
+  useEffect(() => {
+    if (l1Prop) {
+      setL1State(l1Prop);
+      return;
+    }
+    const loaded = readPathPrefs();
+    setL1State(loaded.l1 ?? 'ru');
+  }, [l1Prop]);
+
+  const l1 = l1Prop ?? l1State;
+  const t = getMessages(l1);
 
   const topicName =
     result.isExam && result.examPart
-      ? `Часть ${result.examPart}`
+      ? t.result.partLabel(result.examPart)
       : result.topicTitle ||
         (result.module === 'jobbintervju'
-          ? 'Собеседование'
+          ? t.modules.jobbintervju
           : result.module === 'pensum'
-            ? 'Пенсум'
-            : 'Работа');
+            ? t.modules.pensum
+            : t.topics.arbeid);
 
   const handleAddWord = useCallback((wordId: string, word: string, translation?: string) => {
     addWordToDeck(wordId, word, translation);
@@ -36,22 +52,24 @@ export function ResultScreen({ result }: ResultScreenProps) {
     if (typeof window === 'undefined') return;
     const markdown = buildPracticeResultMarkdown(result);
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `NorskLive-Result-${result.scenarioId || 'session'}-${new Date().toISOString().slice(0, 10)}.md`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [result]);
 
   return (
     <div className="practice-shell practice-result-shell" data-testid="practiceResultScreen">
       {/* Top Header */}
       <header className="practice-header topbar" role="banner">
-        <a href="/" className="practice-back-btn" aria-label="Назад">
+        <a href="/" className="practice-back-btn" aria-label={t.common.back}>
           ‹
         </a>
         <div className="practice-header-center">
           <span className="practice-header-title t-callout">
-            Итог · {topicName}
+            {t.result.headerTitle(topicName)}
           </span>
         </div>
       </header>
@@ -60,8 +78,8 @@ export function ResultScreen({ result }: ResultScreenProps) {
       <main className="practice-main practice-result-main" role="main">
         <h1 className="practice-result-heading t-title">
           {result.isExam && result.examPart
-            ? `Итог части ${result.examPart}`
-            : 'Итог практики'}
+            ? t.result.headingPart(result.examPart)
+            : t.result.headingDefault}
         </h1>
 
         {/* SECTION 1: CRITERIA SCORES */}
@@ -71,25 +89,23 @@ export function ResultScreen({ result }: ResultScreenProps) {
           data-testid="resultScoresSection"
         >
           <h2 id="criteriaHeading" className="practice-result-section-title t-callout">
-            Оценка по критериям HK-dir
+            {t.result.criteriaHeading}
           </h2>
 
           {result.hasEnoughData ? (
             <div className="practice-scorebars-list" data-testid="scorebarsList">
-              <ScoreBar label="Произношение" level={result.criteria.uttale} />
-              <ScoreBar label="Словарь" level={result.criteria.ordforrad} />
-              <ScoreBar label="Грамматика" level={result.criteria.grammatikk} />
-              <ScoreBar label="Взаимодействие" level={result.criteria.samhandling} />
+              <ScoreBar label={t.result.scoreUttale} level={result.criteria.uttale} />
+              <ScoreBar label={t.result.scoreOrdforrad} level={result.criteria.ordforrad} />
+              <ScoreBar label={t.result.scoreGrammatikk} level={result.criteria.grammatikk} />
+              <ScoreBar label={t.result.scoreSamhandling} level={result.criteria.samhandling} />
             </div>
           ) : (
             <div className="practice-too-few-answers" data-testid="tooFewAnswersCard">
-              <p className="t-body">Слишком мало ответов для оценки</p>
+              <p className="t-body">{t.result.tooFewAnswers}</p>
             </div>
           )}
 
-          <p className="practice-result-note t-caption">
-            Оценка ориентировочная, это тренажёр, а не экзамен.
-          </p>
+          <p className="practice-result-note t-caption">{t.result.estimateNote}</p>
         </section>
 
         {/* SECTION 2: ЧТО УЛУЧШИТЬ (1-3 items) */}
@@ -100,7 +116,7 @@ export function ResultScreen({ result }: ResultScreenProps) {
             data-testid="resultImprovementsSection"
           >
             <h2 id="improveHeading" className="practice-result-section-title t-callout">
-              Что улучшить
+              {t.result.improvementsHeading}
             </h2>
 
             <div className="practice-improvements-list">
@@ -140,7 +156,7 @@ export function ResultScreen({ result }: ResultScreenProps) {
             data-testid="resultWordsSection"
           >
             <h2 id="wordsHeading" className="practice-result-section-title t-callout">
-              Слова для повторения
+              {t.result.wordsHeading}
             </h2>
 
             <div className="practice-stumbled-words-list">
@@ -166,19 +182,19 @@ export function ResultScreen({ result }: ResultScreenProps) {
                       disabled={isAdded}
                       aria-label={
                         isAdded
-                          ? `Слово «${word.word}» добавлено в словарь`
-                          : `Добавить слово «${word.word}» в словарь`
+                          ? t.result.wordAddedAria(word.word)
+                          : t.result.wordAddAria(word.word)
                       }
                     >
                       {isAdded ? (
                         <>
                           <Check size={18} aria-hidden="true" />
-                          <span>Добавлено</span>
+                          <span>{t.result.added}</span>
                         </>
                       ) : (
                         <>
                           <Plus size={18} aria-hidden="true" />
-                          <span>Добавить</span>
+                          <span>{t.result.add}</span>
                         </>
                       )}
                     </button>
@@ -190,19 +206,19 @@ export function ResultScreen({ result }: ResultScreenProps) {
         )}
 
         {/* ACTIONS: ONE FILLED «На главную», OUTLINE «Пройти ещё раз», TEXT «Скачать отчёт» */}
-        <section className="practice-result-actions" aria-label="Действия">
+        <section className="practice-result-actions" aria-label={t.result.actionsLabel}>
           <a
             href="/"
             className="practice-filled-btn practice-result-primary-btn t-callout"
           >
-            На главную
+            {t.result.goHome}
           </a>
 
           <a
             href={`/practice${result.isExam ? '?mode=exam' : ''}`}
             className="practice-outline-btn practice-result-secondary-btn t-callout"
           >
-            Пройти ещё раз
+            {t.result.tryAgain}
           </a>
 
           <button
@@ -211,7 +227,7 @@ export function ResultScreen({ result }: ResultScreenProps) {
             onClick={handleDownloadReport}
           >
             <Download size={18} aria-hidden="true" />
-            <span>Скачать отчёт</span>
+            <span>{t.result.downloadReport}</span>
           </button>
         </section>
       </main>

@@ -3,22 +3,15 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { ChevronDown, ChevronUp, Volume2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { CoachFeedback } from '../../server/schemas';
+import { getMessages, type PathL1 } from '../../lib/i18n';
 
 export interface FeedbackCardProps {
   feedback: CoachFeedback;
   learnerText?: string;
+  l1?: PathL1;
   onNext: () => void;
   onRepeat?: () => void;
   onSpeak: (text: string) => void;
-}
-
-function formatMoreErrors(count: number): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod100 >= 11 && mod100 <= 19) return `Ещё ${count} замечаний`;
-  if (mod10 === 1) return `Ещё ${count} замечание`;
-  if (mod10 >= 2 && mod10 <= 4) return `Ещё ${count} замечания`;
-  return `Ещё ${count} замечаний`;
 }
 
 /**
@@ -82,10 +75,12 @@ function buildSentenceDiff(
 export function FeedbackCard({
   feedback,
   learnerText,
+  l1 = 'ru',
   onNext,
   onRepeat,
   onSpeak
 }: FeedbackCardProps) {
+  const t = getMessages(l1);
   const [expandedWhy, setExpandedWhy] = useState(false);
   const [expandedMore, setExpandedMore] = useState(false);
   const [expandedBetter, setExpandedBetter] = useState(false);
@@ -118,7 +113,7 @@ export function FeedbackCard({
       id="latestCorrectionCard"
       data-testid="feedbackCard"
       role="region"
-      aria-label="Разбор ответа"
+      aria-label={t.feedback.regionLabel}
     >
       {/* STATUS: OK (no errors) */}
       {!hasErrors ? (
@@ -129,7 +124,7 @@ export function FeedbackCard({
               className="practice-feedback-icon-ok"
               aria-hidden="true"
             />
-            <span className="practice-feedback-title t-callout">Хорошо!</span>
+            <span className="practice-feedback-title t-callout">{t.feedback.okTitle}</span>
           </div>
           <p className="practice-feedback-praise t-body">{feedback.praise_l1}</p>
           <div className="practice-feedback-actions">
@@ -137,9 +132,9 @@ export function FeedbackCard({
               type="button"
               className="practice-filled-btn t-callout"
               onClick={onNext}
-              aria-label="Дальше"
+              aria-label={t.common.next}
             >
-              Дальше
+              {t.common.next}
             </button>
           </div>
         </div>
@@ -152,7 +147,7 @@ export function FeedbackCard({
               className="practice-feedback-icon-error"
               aria-hidden="true"
             />
-            <span className="practice-feedback-title t-callout">Разбор ответа</span>
+            <span className="practice-feedback-title t-callout">{t.feedback.errorsTitle}</span>
           </div>
 
           {/* MAIN ERROR */}
@@ -171,10 +166,10 @@ export function FeedbackCard({
                   type="button"
                   className="practice-listen-btn t-caption"
                   onClick={handleListenFix}
-                  aria-label="Слушать исправление"
+                  aria-label={t.feedback.listenFix}
                 >
                   <Volume2 size={18} aria-hidden="true" />
-                  <span>Слушать</span>
+                  <span>{t.common.listen}</span>
                 </button>
               </div>
 
@@ -187,7 +182,7 @@ export function FeedbackCard({
                     aria-expanded={expandedWhy}
                     onClick={() => setExpandedWhy((prev) => !prev)}
                   >
-                    <span>Почему?</span>
+                    <span>{t.feedback.why}</span>
                     {expandedWhy ? (
                       <ChevronUp size={18} aria-hidden="true" />
                     ) : (
@@ -216,7 +211,7 @@ export function FeedbackCard({
                 aria-expanded={expandedMore}
                 onClick={() => setExpandedMore((prev) => !prev)}
               >
-                <span>{formatMoreErrors(moreErrors.length)}</span>
+                <span>{t.feedback.moreErrors(moreErrors.length)}</span>
                 {expandedMore ? (
                   <ChevronUp size={18} aria-hidden="true" />
                 ) : (
@@ -254,7 +249,7 @@ export function FeedbackCard({
                 aria-expanded={expandedBetter}
                 onClick={() => setExpandedBetter((prev) => !prev)}
               >
-                <span>Как сказать лучше</span>
+                <span>{t.feedback.betterVersion}</span>
                 {expandedBetter ? (
                   <ChevronUp size={18} aria-hidden="true" />
                 ) : (
@@ -274,10 +269,10 @@ export function FeedbackCard({
                     type="button"
                     className="practice-listen-btn t-caption"
                     onClick={handleListenBetter}
-                    aria-label="Слушать лучший вариант"
+                    aria-label={t.feedback.listenBetter}
                   >
                     <Volume2 size={18} aria-hidden="true" />
-                    <span>Слушать</span>
+                    <span>{t.common.listen}</span>
                   </button>
                 </div>
               )}
@@ -290,18 +285,18 @@ export function FeedbackCard({
               type="button"
               className="practice-filled-btn t-callout"
               onClick={onNext}
-              aria-label="Дальше"
+              aria-label={t.common.next}
             >
-              Дальше
+              {t.common.next}
             </button>
             {onRepeat && (
               <button
                 type="button"
                 className="practice-outline-btn t-callout"
                 onClick={onRepeat}
-                aria-label="Повторить фразу"
+                aria-label={t.feedback.repeatPhrase}
               >
-                Повторить фразу
+                {t.feedback.repeatPhrase}
               </button>
             )}
           </div>

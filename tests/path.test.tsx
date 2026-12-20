@@ -115,56 +115,56 @@ describe('PathHome & FirstRun Redesign (Issue #55)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
 
     // Step 2: select 'B1', pick date '2026-10-18', click 'Далі'
-    expect(screen.getByText('2 из 3')).toBeTruthy();
+    expect(screen.getByText('2 із 3')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Ціль та дата іспиту' })).toBeTruthy();
-    const dateInput = screen.getByLabelText(/Дата экзамена/);
+    const dateInput = screen.getByLabelText(/Дата іспиту/);
     fireEvent.change(dateInput, { target: { value: '2026-10-18' } });
     fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
 
     // Step 3: Question 1 («Hva heter du?»)
-    expect(screen.getByText('3 из 3')).toBeTruthy();
-    expect(screen.getByText('Вопрос 1 из 3')).toBeTruthy();
+    expect(screen.getByText('3 із 3')).toBeTruthy();
+    expect(screen.getByText('Питання 1 із 3')).toBeTruthy();
     expect(screen.getByText('«Hva heter du?»')).toBeTruthy();
 
-    const answerInput1 = screen.getByRole('textbox', { name: 'Ваш ответ' });
+    const answerInput1 = screen.getByRole('textbox', { name: 'Ваша відповідь' });
     fireEvent.change(answerInput1, { target: { value: 'Jeg heter Anna' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ответить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Відповісти' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Хорошо!')).toBeTruthy();
+      expect(screen.getByText('Добре!')).toBeTruthy();
       expect(screen.getByText('Чудово! Ви правильно назвали ім’я.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Дальше' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
 
     // Step 3: Question 2 («Hvor kommer du fra?»)
-    expect(screen.getByText('Вопрос 2 из 3')).toBeTruthy();
+    expect(screen.getByText('Питання 2 із 3')).toBeTruthy();
     expect(screen.getByText('«Hvor kommer du fra?»')).toBeTruthy();
-    const answerInput2 = screen.getByRole('textbox', { name: 'Ваш ответ' });
+    const answerInput2 = screen.getByRole('textbox', { name: 'Ваша відповідь' });
     fireEvent.change(answerInput2, { target: { value: 'Jeg kommer fra Ukraina' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ответить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Відповісти' }));
 
     await waitFor(() => {
       expect(screen.getByText('Правильний порядок слів і прийменник fra.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Дальше' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
 
     // Step 3: Question 3 («Hva jobber du med?»)
-    expect(screen.getByText('Вопрос 3 из 3')).toBeTruthy();
+    expect(screen.getByText('Питання 3 із 3')).toBeTruthy();
     expect(screen.getByText('«Hva jobber du med?»')).toBeTruthy();
-    const answerInput3 = screen.getByRole('textbox', { name: 'Ваш ответ' });
+    const answerInput3 = screen.getByRole('textbox', { name: 'Ваша відповідь' });
     fireEvent.change(answerInput3, { target: { value: 'Jeg jobber som lærer' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ответить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Відповісти' }));
 
     await waitFor(() => {
       expect(screen.getByText('Прекрасно! Професія вказана коректно.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Дальше' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Далі' }));
 
     // Step 4: Summary screen - reflects real ok count
     expect(screen.getByRole('heading', { name: 'Чудовий початок!' })).toBeTruthy();
     expect(screen.getByText('Ви сказали три фрази')).toBeTruthy();
     expect(screen.getByText('Усі 3 відповіді прийнято без зауважень')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Перейти на главную' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Перейти на головну' }));
 
     // Dialog is closed
     expect(screen.queryByRole('dialog')).toBeNull();

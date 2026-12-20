@@ -55,7 +55,7 @@ function parseCsv(text) {
 }
 
 function getLanguageName(l1) {
-  if (l1 === 'ua') return 'Ukrainian (Українська)';
+  if (l1 === 'ua' || l1 === 'uk') return 'Ukrainian (Українська)';
   if (l1 === 'en') return 'English';
   return 'Russian (Русский)';
 }
@@ -73,15 +73,18 @@ Viktige instruksjoner for feilretting og vurdering:
 3. MINIMAL RETTELSE: Hvis det finnes en feil, skal "fix" være minimal (endre KUN de ordene som faktisk er feil, uten å omskrive hele setningen). "quote" MÅ være et nøyaktig sitat/tekstfragment fra brukerens tekst.
 4. INGEN B2-OPPGRADERING med mindre mål-nivået er B2: "better_version" er valgfritt (maks én setning) og skal KUN inkluderes dersom det lærer bort noe nyttig på mål-nivået.
 5. FORKLARINGER: Korte forklaringer (høyst 2 setninger) på ${langName}. Oppgi kort regelnavn i "rule_name_l1".
-6. EKSAMINATORSVAR (reply_norsk): 2–3 korte setninger på mål-nivået (${level}) som reagerer på innholdet og avslutter med et åpent oppfølgingsspørsmål. "reply_l1" er oversettelse til ${langName}.
+6. EKSAMINATORSVAR (reply_norsk): 2–3 korte setninger på mål-nivået (${level}) som reagerer på innholdet og avslutter med et åpent oppfølgingsspørsmål. "reply_l1" er oversettelse til ${langName}. Hold replikken kort (maks 25 ord), ett spørsmål om gangen.
 7. SAMHANDLING: Valgfritt kort tips på ${langName} i "samhandling_l1".
 8. HINTS: 2 korte svarforslag på mål-nivået i "next_hints".`;
 
   return {
+    systemInstruction: {
+      parts: [{ text: instructionPart }]
+    },
     contents: [
       {
         role: 'user',
-        parts: [{ text: instructionPart }, { text: userText }]
+        parts: [{ text: userText }]
       }
     ],
     generationConfig: {
@@ -144,7 +147,9 @@ Viktige instruksjoner for feilretting og vurdering:
         },
         required: ['reply_norsk', 'reply_l1', 'feedback', 'next_hints']
       },
-      temperature: 0.2
+      thinkingConfig: {
+        thinkingLevel: 'LOW'
+      }
     }
   };
 }
@@ -152,11 +157,14 @@ Viktige instruksjoner for feilretting og vurdering:
 async function callGemini(apiKey, payload) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     MODEL_NAME
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  )}:generateContent`;
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(30000)
   });
@@ -166,7 +174,13 @@ async function callGemini(apiKey, payload) {
   }
 
   const data = await response.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const parts = data?.candidates?.[0]?.content?.parts;
+  const rawText = Array.isArray(parts)
+    ? parts
+        .filter((p) => !p?.thought && typeof p?.text === 'string')
+        .map((p) => p.text)
+        .join('')
+    : '';
   if (!rawText) throw new Error('Empty response from Gemini');
   return JSON.parse(rawText);
 }

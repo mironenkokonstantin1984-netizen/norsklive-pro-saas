@@ -113,7 +113,7 @@ export function createInitialChat(scenario: Scenario, l1Lang: L1Language): ChatM
 export function buildReportMarkdown(state: StudioState): string {
   const sc = state.currentScenario;
   const lines = [
-    `# 🇳🇴 NorskLive Pro — HK-dir & R&D Rapport (${new Date().toLocaleDateString()})`,
+    `# NorskLive Pro — HK-dir Rapport (${new Date().toLocaleDateString()})`,
     `**Концепт:** ${state.currentModule.toUpperCase()} | **Сценарий:** ${sc ? sc.title : ''}`,
     `**Язык L1 микро-коррекций:** ${state.l1Lang.toUpperCase()} | **Оценка уровня:** Уровень: ${state.hkdirScores.cefr}`,
     `**Активный словарь (Bingo):** ${state.usedWords.length} из ${(sc && sc.targetWords.length) || 0}`,
@@ -739,6 +739,23 @@ export function useStudioState({ authEnabled = false, showDrafts }: UseStudioSta
         dispatch({ type: 'SET_L1_LANG', l1Lang });
       }
 
+      const hasScenarioParam = Boolean(new URLSearchParams(window.location.search).get('scenario'));
+      if (prefs.selectedTopic && !hasScenarioParam) {
+        const visible = getVisibleScenarios({
+          items: scenariosByModule.norskprove,
+          showDrafts: effectiveShowDrafts
+        });
+        const match =
+          visible.find(
+            (s) => s.topic === prefs.selectedTopic && s.level === userLevel && s.part === 'presentation'
+          ) ||
+          visible.find((s) => s.topic === prefs.selectedTopic && s.level === userLevel) ||
+          visible.find((s) => s.topic === prefs.selectedTopic);
+        if (match) {
+          dispatch({ type: 'SELECT_SCENARIO', scenario: match });
+        }
+      }
+
       const raw = window.localStorage.getItem('norsklive_glossary');
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -749,7 +766,7 @@ export function useStudioState({ authEnabled = false, showDrafts }: UseStudioSta
     } catch {
       // Ignore localStorage errors
     }
-  }, []);
+  }, [effectiveShowDrafts]);
 
   // Session timer interval
   useEffect(() => {

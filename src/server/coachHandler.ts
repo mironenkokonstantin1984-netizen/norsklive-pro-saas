@@ -27,6 +27,40 @@ import {
 } from './sessions';
 
 const MAX_BODY_BYTES = 16 * 1024;
+const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+
+/** Validates an optional Gemini REST base URL against an explicit HTTPS Google allowlist. */
+export function resolveGeminiBaseUrl(rawOverride?: string): string {
+  const candidate = rawOverride?.trim();
+  if (!candidate) {
+    return DEFAULT_GEMINI_BASE_URL;
+  }
+  const parsed = new URL(candidate);
+  const host = parsed.hostname.toLowerCase();
+  const isAllowedHost =
+    host === 'generativelanguage.googleapis.com' ||
+    host === 'aiplatform.googleapis.com' ||
+    host.endsWith('.googleapis.com');
+  if (parsed.protocol !== 'https:' || !isAllowedHost || parsed.search || parsed.hash) {
+    throw new Error('gemini_invalid_base_url');
+  }
+  return candidate.replace(/\/+$/, '');
+}
+
+function extractGeminiReplyText(data: {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string; thought?: boolean }>;
+    };
+  }>;
+}): string {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .filter((part) => !part?.thought && typeof part?.text === 'string')
+    .map((part) => part.text as string)
+    .join('');
+}
 
 export interface CoachHandlerDeps {
   fetchImpl?: typeof globalThis.fetch;
@@ -101,6 +135,8 @@ export function createCoachHandler(
     deps.appendTurns ??
     ((sessionId, userId, turns) => appendTurns(sessionId, userId, turns));
 
+  const inFlightByUser = new Map<string, number>();
+
   return async (req: Request): Promise<Response> => {
     try {
       let authedUser: { id: string } | null = null;
@@ -146,9 +182,11 @@ export function createCoachHandler(
         );
       }
 
+      let reservedSlot = false;
       if (authedUser) {
         const quotaResult = await checkQuota(authedUser.id);
-        if (!quotaResult.allowed) {
+        const currentInFlight = inFlightByUser.get(authedUser.id) ?? 0;
+        if (!quotaResult.allowed || quotaResult.used + currentInFlight >= quotaResult.limit) {
           return Response.json(
             {
               error: 'quota_exceeded',
@@ -158,7 +196,20 @@ export function createCoachHandler(
             { status: 402 }
           );
         }
+        inFlightByUser.set(authedUser.id, currentInFlight + 1);
+        reservedSlot = true;
       }
+
+      const releaseSlot = () => {
+        if (!reservedSlot || !authedUser) return;
+        reservedSlot = false;
+        const remaining = (inFlightByUser.get(authedUser.id) ?? 1) - 1;
+        if (remaining <= 0) {
+          inFlightByUser.delete(authedUser.id);
+        } else {
+          inFlightByUser.set(authedUser.id, remaining);
+        }
+      };
 
       const {
         module,
@@ -194,127 +245,140 @@ export function createCoachHandler(
         }
       };
 
-      const scenario = findScenario(module, scenarioId, customScenario);
-      const apiKey = process.env.GEMINI_API_KEY;
-      const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+      try {
+        const scenario = findScenario(module, scenarioId, customScenario);
+        const apiKey = process.env.GEMINI_API_KEY;
+        const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
-      let failureReason = 'no_api_key';
+        let failureReason = 'no_api_key';
 
-      if (apiKey && apiKey.trim().length > 0) {
-        failureReason = 'no_attempt';
-        const payload = buildGeminiCoachPayload({
-          scenario,
-          level,
-          l1,
-          persona,
-          userText,
-          history,
-          usedWords,
-          part: part || scenario.part,
-          scenarioText: scenario.sourceText
-        });
+        if (apiKey && apiKey.trim().length > 0) {
+          failureReason = 'no_attempt';
+          const payload = buildGeminiCoachPayload({
+            scenario,
+            level,
+            l1,
+            persona,
+            userText,
+            history,
+            usedWords,
+            part: part || scenario.part,
+            scenarioText: scenario.sourceText
+          });
 
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          modelName
-        )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-
-        const fetchFn = deps.fetchImpl || globalThis.fetch;
-
-        const overallDeadline = Date.now() + 25000;
-
-        // Try up to 2 times (retry once on invalid JSON / schema error, not on timeouts)
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          const remainingMs = overallDeadline - Date.now();
-          if (remainingMs <= 1000) {
-            break;
-          }
-          const timeoutMs = Math.min(20000, remainingMs);
+          let baseUrl = DEFAULT_GEMINI_BASE_URL;
           try {
-            const response = await fetchFn(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-              signal: AbortSignal.timeout(timeoutMs)
-            });
-
-            if (!response.ok) {
-              throw new Error(`gemini_http_${response.status}`);
-            }
-
-            const data = (await response.json()) as {
-              candidates?: Array<{
-                content?: {
-                  parts?: Array<{ text?: string }>;
-                };
-              }>;
-            };
-            const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!rawJson) {
-              throw new Error('gemini_empty_response');
-            }
-
-            const parsedOutput = JSON.parse(rawJson);
-
-            // Drop errors whose quote is not in the learner's text (normalized comparison)
-            if (
-              parsedOutput &&
-              typeof parsedOutput === 'object' &&
-              'feedback' in parsedOutput &&
-              parsedOutput.feedback &&
-              typeof parsedOutput.feedback === 'object'
-            ) {
-              parsedOutput.feedback = filterFeedbackErrorsByLearnerText(
-                parsedOutput.feedback as CoachFeedback,
-                userText
-              );
-            }
-
-            const validated = CoachResponseSchema.parse(parsedOutput);
-            if (authedUser) {
-              await recordAiCall(authedUser.id);
-            }
-            await persistReply(validated);
-            return Response.json(validated, { status: 200 });
+            baseUrl = resolveGeminiBaseUrl(process.env.GEMINI_API_BASE_URL);
           } catch (err) {
             failureReason = failureReasonOf(err);
-            // Do not retry on timeouts or if overall deadline has passed
-            const isTimeout =
-              err instanceof Error &&
-              (err.name === 'TimeoutError' || err.message.toLowerCase().includes('timeout'));
-            if (isTimeout || attempt >= 2 || Date.now() >= overallDeadline - 2000) {
-              break;
+            baseUrl = '';
+          }
+
+          if (baseUrl) {
+            const url = `${baseUrl}/models/${encodeURIComponent(modelName)}:generateContent`;
+            const fetchFn = deps.fetchImpl || globalThis.fetch;
+            const overallDeadline = Date.now() + 25000;
+
+            // Try up to 2 times (retry once on invalid JSON / schema error, not on timeouts)
+            for (let attempt = 1; attempt <= 2; attempt++) {
+              const remainingMs = overallDeadline - Date.now();
+              if (remainingMs <= 1000) {
+                break;
+              }
+              const timeoutMs = Math.min(20000, remainingMs);
+              try {
+                const response = await fetchFn(url, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': apiKey.trim()
+                  },
+                  body: JSON.stringify(payload),
+                  signal: AbortSignal.timeout(timeoutMs)
+                });
+
+                if (!response.ok) {
+                  throw new Error(`gemini_http_${response.status}`);
+                }
+
+                const data = (await response.json()) as {
+                  candidates?: Array<{
+                    content?: {
+                      parts?: Array<{ text?: string; thought?: boolean }>;
+                    };
+                  }>;
+                };
+                const rawJson = extractGeminiReplyText(data);
+                if (!rawJson) {
+                  throw new Error('gemini_empty_response');
+                }
+
+                const parsedOutput = JSON.parse(rawJson);
+
+                // Drop errors whose quote is not in the learner's text (normalized comparison)
+                if (
+                  parsedOutput &&
+                  typeof parsedOutput === 'object' &&
+                  'feedback' in parsedOutput &&
+                  parsedOutput.feedback &&
+                  typeof parsedOutput.feedback === 'object'
+                ) {
+                  parsedOutput.feedback = filterFeedbackErrorsByLearnerText(
+                    parsedOutput.feedback as CoachFeedback,
+                    userText
+                  );
+                }
+
+                const validated = CoachResponseSchema.parse(parsedOutput);
+                if (authedUser) {
+                  await recordAiCall(authedUser.id);
+                }
+                await persistReply(validated);
+                return Response.json(validated, { status: 200 });
+              } catch (err) {
+                failureReason = failureReasonOf(err);
+                // Do not retry on timeouts or if overall deadline has passed
+                const isTimeout =
+                  err instanceof Error &&
+                  (err.name === 'TimeoutError' || err.message.toLowerCase().includes('timeout'));
+                if (isTimeout || attempt >= 2 || Date.now() >= overallDeadline - 2000) {
+                  break;
+                }
+                // Otherwise (e.g. JSON parse or schema validation error), retry once
+              }
             }
-            // Otherwise (e.g. JSON parse or schema validation error), retry once
           }
         }
-      }
 
-      // Never show canned text as if the AI had answered. The fallback exists only for local
-      // development and tests, behind COACH_ALLOW_FALLBACK=true, and is marked as an example.
-      if (!fallbackAllowed()) {
-        // Reason code only: never log the key, the request URL or the learner's text.
-        console.error(`coach_unavailable reason=${failureReason}`);
-        return Response.json({ error: 'coach_unavailable' }, { status: 503 });
-      }
+        // Never show canned text as if the AI had answered. The fallback exists only for local
+        // development and tests, behind COACH_ALLOW_FALLBACK=true, and is marked as an example.
+        if (!fallbackAllowed()) {
+          // Reason code only: never log the key, the request URL or the learner's text.
+          console.error(`coach_unavailable reason=${failureReason}`);
+          return Response.json({ error: 'coach_unavailable' }, { status: 503 });
+        }
 
-      const fallbackFn = deps.fallbackImpl || generateStrategicRAndDFallback;
-      const fallbackResult = fallbackFn({
-        userText,
-        module,
-        scenarioId,
-        level,
-        part: part || scenario.part,
-        scenarioText: scenario.sourceText,
-        l1,
-        persona,
-        usedWords,
-        customScenario
-      });
-      const validatedFallback = CoachResponseSchema.parse({
-        ...fallbackResult,
-        source: 'fallback'
-      });
-      return Response.json(validatedFallback, { status: 200 });
+        const fallbackFn = deps.fallbackImpl || generateStrategicRAndDFallback;
+        const fallbackResult = fallbackFn({
+          userText,
+          module,
+          scenarioId,
+          level,
+          part: part || scenario.part,
+          scenarioText: scenario.sourceText,
+          l1,
+          persona,
+          usedWords,
+          customScenario
+        });
+        const validatedFallback = CoachResponseSchema.parse({
+          ...fallbackResult,
+          source: 'fallback'
+        });
+        return Response.json(validatedFallback, { status: 200 });
+      } finally {
+        releaseSlot();
+      }
     } catch {
       return Response.json({ error: 'Internal error' }, { status: 500 });
     }

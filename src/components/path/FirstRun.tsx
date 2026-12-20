@@ -214,15 +214,27 @@ export function FirstRun({
 
     setIsEvaluating(true);
     try {
+      const currentQ = INTRO_QUESTIONS[qIndex];
       const res = await postCoach({
         module: 'norskprove',
-        scenarioId: 'standard',
+        scenarioId: 'intro-welcome',
         level: 'A2',
         l1: l1 === 'uk' ? 'ua' : l1,
         persona: 'standard',
         userText: trimmed,
-        history: [],
-        usedWords: []
+        history: currentQ
+          ? [{ sender: 'ai', norsk: currentQ.norsk, l1: currentQ.translations[l1] }]
+          : [],
+        usedWords: [],
+        customScenario: currentQ
+          ? {
+              id: 'intro-welcome',
+              title: 'Bli kjent (A2)',
+              partnerName: 'Nora',
+              partnerRole: 'Eksaminator ved HK-dir (A2 bli kjent)',
+              sourceText: `Spørsmål til kandidaten: ${currentQ.norsk}`
+            }
+          : undefined
       });
       const filtered = filterFeedbackErrorsByLearnerText(res.feedback, trimmed);
       setCoachFeedback(filtered);

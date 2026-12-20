@@ -135,7 +135,7 @@
 }
 
 :root[data-theme="contrast"],
-:root[data-contrast="true"] {
+:root:not([data-theme="dark"])[data-contrast="true"] {
   --ink: #000a14;
   --muted: #2f3a47;
   --line: #8a95a3;
@@ -145,6 +145,42 @@
   --success: #17563a;
   --error: #8c1328;
   --hint: #5e3c00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="contrast"])[data-contrast="true"] {
+    color-scheme: dark;
+    --bg: #070b0f;
+    --surface: #101820;
+    --surface-2: #18232e;
+    --ink: #ffffff;
+    --muted: #c8d3df;
+    --line: #677584;
+    --line-strong: #9ba8b5;
+    --primary: #add4f8;
+    --on-primary: #07131f;
+    --primary-hover: #cde3fa;
+    --success: #8be0b6;
+    --error: #ffa6b3;
+    --hint: #f3ca7e;
+  }
+}
+
+:root[data-theme="dark"][data-contrast="true"] {
+  color-scheme: dark;
+  --bg: #070b0f;
+  --surface: #101820;
+  --surface-2: #18232e;
+  --ink: #ffffff;
+  --muted: #c8d3df;
+  --line: #677584;
+  --line-strong: #9ba8b5;
+  --primary: #add4f8;
+  --on-primary: #07131f;
+  --primary-hover: #cde3fa;
+  --success: #8be0b6;
+  --error: #ffa6b3;
+  --hint: #f3ca7e;
 }
 
 /* Type styles (sizes in rem so text scales to 200% and responds to --text-scale). */

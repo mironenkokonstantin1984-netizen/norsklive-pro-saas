@@ -67,7 +67,8 @@ export const ERROR_TYPE_TITLES: Record<string, string> = {
 export function calculatePracticeScores(
   feedbacks: CoachFeedback[],
   targetWordsUsedCount: number,
-  totalTargetWordsCount: number
+  totalTargetWordsCount: number,
+  options?: { hasAudioInput?: boolean }
 ): PracticeResultCriteria {
   if (feedbacks.length === 0) {
     return {
@@ -111,8 +112,8 @@ export function calculatePracticeScores(
   const hasSamhandlingPraise = feedbacks.some((f) => Boolean(f.samhandling_l1));
   const samhandling: ScoreBarLevel = hasSamhandlingPraise || generalLevel === 'B1' ? 'B1' : 'A2';
 
-  // Pronunciation (Uttale) estimated alongside overall performance
-  const uttale: ScoreBarLevel = generalLevel;
+  // Pronunciation (Uttale) is only estimated when raw audio was analyzed
+  const uttale: ScoreBarLevel = options?.hasAudioInput ? generalLevel : null;
 
   return {
     uttale,
@@ -204,13 +205,35 @@ export function extractStumbledWords(
 /**
  * Saves a word to the user's personal deck used by /words.
  */
-export function addWordToDeck(wordId: string): boolean {
+export function addWordToDeck(
+  wordId: string,
+  word?: string,
+  translation?: string
+): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const progress = readWordsProgress();
     if (!progress.cards[wordId]) {
       progress.cards[wordId] = createInitialCardState(wordId, new Date());
       writeWordsProgress(progress);
+    }
+
+    const displayWord = (word || wordId).trim();
+    if (displayWord) {
+      const rawGlossary = window.localStorage.getItem('norsklive_glossary');
+      const parsed = rawGlossary ? JSON.parse(rawGlossary) : [];
+      const glossary: Array<{ word: string; translation: string; example?: string }> =
+        Array.isArray(parsed) ? parsed : [];
+      const exists = glossary.some(
+        (entry) => entry && typeof entry.word === 'string' && entry.word.toLowerCase() === displayWord.toLowerCase()
+      );
+      if (!exists) {
+        const nextGlossary = [
+          { word: displayWord, translation: (translation || '').trim() },
+          ...glossary
+        ];
+        window.localStorage.setItem('norsklive_glossary', JSON.stringify(nextGlossary));
+      }
     }
     return true;
   } catch {
@@ -223,7 +246,7 @@ export function addWordToDeck(wordId: string): boolean {
  */
 export function buildPracticeResultMarkdown(result: PracticeResultData): string {
   const lines: string[] = [
-    `# 🇳🇴 NorskLive Pro — Отчёт о практике (${new Date(result.completedAt).toLocaleDateString()})`,
+    `# NorskLive Pro — Отчёт о практике (${new Date(result.completedAt).toLocaleDateString()})`,
     `**Тема:** ${result.scenarioTitle} | **Режим:** ${result.isExam ? 'Экзамен' : 'Учёба'}`,
     `**Количество реплик:** ${result.learnerTurnCount}`,
     ``,

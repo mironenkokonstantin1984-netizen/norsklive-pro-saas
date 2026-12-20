@@ -20,6 +20,7 @@ import {
   type PracticePrefs
 } from '../../lib/prefs';
 import { applyDocumentLang } from '../../lib/documentLang';
+import { writePathPrefs } from '../../lib/path/storage';
 import { VoiceNotice } from '../studio/VoiceNotice';
 import { FeedbackCard } from './FeedbackCard';
 import { TopicSheet } from './TopicSheet';
@@ -47,11 +48,11 @@ export const EMPTY_HISTORY_MESSAGE = 'История диалога пуста.'
 export const TOPIC_NAMES_RU: Record<ScenarioTopic, string> = {
   arbeid: 'Работа',
   bolig: 'Жильё',
-  helse: 'Здоровье',
+  helse: 'Врач',
   familie: 'Семья',
-  handel: 'Покупки',
+  handel: 'Магазин',
   transport: 'Транспорт',
-  fritid: 'Отдых'
+  fritid: 'Свободное время'
 };
 
 export function getShortTopicName(scenario?: Scenario, module?: ModuleKey): string {
@@ -149,13 +150,15 @@ export function PracticeScreen({
   }, []);
 
   // Load preferences and set document attributes
+  const didInitUrlRef = useRef(false);
   useEffect(() => {
     const loaded = loadPracticePrefs();
     setPrefs(loaded);
     applyPracticePrefsToDocument(loaded);
     setSpeechRate(loaded.tempo);
 
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !didInitUrlRef.current) {
+      didInitUrlRef.current = true;
       const params = new URLSearchParams(window.location.search);
       const modeParam = params.get('mode');
       if (modeParam === 'exam' || loaded.examMode) {
@@ -170,7 +173,7 @@ export function PracticeScreen({
         }
       }
     }
-  }, [setSpeechRate, selectScenario, state.scenarios, state.currentModule]);
+  }, [setSpeechRate, selectScenario, state.scenarios]);
 
   // Keep <html lang> synchronized with learner L1
   useEffect(() => {
@@ -794,6 +797,7 @@ export function PracticeScreen({
         onClose={() => setIsTopicSheetOpen(false)}
         selectedTopic={state.currentScenario?.topic || 'arbeid'}
         onSelectTopic={(topicId) => {
+          writePathPrefs({ selectedTopic: topicId });
           const scs = state.scenarios[state.currentModule] || [];
           const match =
             scs.find(

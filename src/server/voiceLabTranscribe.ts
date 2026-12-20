@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { createRateLimiter, type RateLimitCheckFn, type RateLimitOptions } from './rateLimit';
 import { getVoiceLabModels, isVoiceLabEnabled } from './voiceLab';
 
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_MULTIPART_BYTES = MAX_AUDIO_BYTES + 256 * 1024;
 
 export const ALLOWED_AUDIO_MIMES = [
   'audio/webm',
@@ -55,6 +57,7 @@ export interface TranscribeHandlerDeps {
   enabled?: () => boolean;
   getModels?: () => string[];
   getApiKey?: () => string | undefined;
+  rateLimit?: RateLimitCheckFn | RateLimitOptions;
 }
 
 export function createTranscribeHandler(deps: TranscribeHandlerDeps = {}) {
@@ -62,10 +65,26 @@ export function createTranscribeHandler(deps: TranscribeHandlerDeps = {}) {
   const resolveModels = deps.getModels ?? getVoiceLabModels;
   const resolveApiKey = deps.getApiKey ?? (() => process.env.GEMINI_API_KEY);
   const fetchFn = deps.fetchImpl ?? globalThis.fetch;
+  const checkRateLimit: RateLimitCheckFn =
+    typeof deps.rateLimit === 'function'
+      ? deps.rateLimit
+      : createRateLimiter(deps.rateLimit ?? { max: 30, windowMs: 10 * 60 * 1000 });
 
   return async (req: Request): Promise<Response> => {
     if (!checkEnabled()) {
       return Response.json({ error: 'Not found' }, { status: 404 });
+    }
+
+    if (!checkRateLimit(req)) {
+      return Response.json(
+        { error: 'Too many requests, please try again later.' },
+        { status: 429 }
+      );
+    }
+
+    const contentLengthHeader = req.headers.get('content-length');
+    if (contentLengthHeader && Number(contentLengthHeader) > MAX_MULTIPART_BYTES) {
+      return Response.json({ error: 'Payload too large' }, { status: 413 });
     }
 
     let formData: FormData;

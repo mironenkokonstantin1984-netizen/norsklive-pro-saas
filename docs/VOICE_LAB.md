@@ -16,7 +16,7 @@ Voice Lab is disabled by default (`404` on `/lab/voice` and `/api/lab/transcribe
    VOICE_LAB_ENABLED=true
 
    # Comma-separated Gemini model IDs to compare (from Google AI Studio docs)
-   VOICE_LAB_MODELS=gemini-2.5-flash,gemini-2.5-pro
+   VOICE_LAB_MODELS=gemini-3.8-flash,gemini-transcribe-1
 
    # Existing server-side Google Gemini API key
    GEMINI_API_KEY=your_ai_studio_api_key_here
@@ -68,7 +68,7 @@ For each clip, click **Compare Models** to send the audio to `/api/lab/transcrib
    ```json
    {
      "exportedAt": "...",
-     "configuredModels": ["gemini-2.5-flash", "gemini-2.5-pro"],
+     "configuredModels": ["gemini-3.8-flash", "gemini-transcribe-1"],
      "clips": [ ... ]
    }
    ```

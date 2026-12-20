@@ -2,7 +2,7 @@ import type { ScenarioRecord } from '../fallback';
 import type { HistoryTurn } from '../schemas';
 
 export function getLanguageName(l1: string): string {
-  if (l1 === 'ua') return 'Ukrainian (Українська)';
+  if (l1 === 'ua' || l1 === 'uk') return 'Ukrainian (Українська)';
   if (l1 === 'en') return 'English';
   return 'Russian (Русский)';
 }
@@ -94,10 +94,13 @@ Viktige instruksjoner for feilretting og vurdering:
 8. HINTS: 2 korte svarforslag på mål-nivået i "next_hints".`;
 
   return {
+    systemInstruction: {
+      parts: [{ text: instructionPart }]
+    },
     contents: [
       {
         role: 'user',
-        parts: [{ text: instructionPart }, { text: userText }]
+        parts: [{ text: userText }]
       }
     ],
     generationConfig: {
@@ -160,7 +163,9 @@ Viktige instruksjoner for feilretting og vurdering:
         },
         required: ['reply_norsk', 'reply_l1', 'feedback', 'next_hints']
       },
-      temperature: 0.2
+      thinkingConfig: {
+        thinkingLevel: 'LOW'
+      }
     }
   };
 }

@@ -3,11 +3,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './profile.css';
 import {
+  DEFAULT_PATH_PREFS,
   readPathPrefs,
   writePathPrefs,
   type PathPrefs
 } from '../../lib/path/storage';
 import {
+  DEFAULT_PRACTICE_PREFS,
   loadPracticePrefs,
   savePracticePrefs,
   applyPracticePrefsToDocument,
@@ -26,13 +28,16 @@ export function ProfilePage({
   authEnabled = false,
   userEmail = null
 }: ProfilePageProps) {
-  const [pathPrefs, setPathPrefs] = useState<PathPrefs>(() => readPathPrefs());
-  const [practicePrefs, setPracticePrefs] = useState<PracticePrefs>(() => loadPracticePrefs());
+  const [pathPrefs, setPathPrefs] = useState<PathPrefs>(() => ({ ...DEFAULT_PATH_PREFS }));
+  const [practicePrefs, setPracticePrefs] = useState<PracticePrefs>(() => ({
+    ...DEFAULT_PRACTICE_PREFS
+  }));
   const voice = useNorwegianVoices();
 
   useEffect(() => {
     const loadedPath = readPathPrefs();
     setPathPrefs(loadedPath);
+    applyDocumentLang(loadedPath.l1);
     const loadedPractice = loadPracticePrefs();
     setPracticePrefs(loadedPractice);
     applyPracticePrefsToDocument(loadedPractice);

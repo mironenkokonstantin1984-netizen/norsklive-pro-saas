@@ -51,7 +51,7 @@ export function countScenariosForTopic(topicId: string, level: string = 'B1'): n
   const matches = norskproveScenarios.filter(
     (s) => s.topic === topicId && s.level === normalizedLevel
   );
-  return matches.length > 0 ? matches.length : 3;
+  return matches.length;
 }
 
 export function formatScenarioCount(count: number, l1: PathL1 = 'ru'): string {

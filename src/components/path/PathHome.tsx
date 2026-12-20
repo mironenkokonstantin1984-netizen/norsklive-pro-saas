@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { User } from 'lucide-react';
 import {
+  DEFAULT_PATH_PREFS,
   daysUntilExam,
   logPathEvent,
+  readPathEvents,
   readPathPrefs,
   writeExamDate,
   writePathPrefs,
@@ -31,6 +33,20 @@ export interface PathHomeProps {
 }
 
 const DEFAULT_VISIBLE_WORD_IDS: readonly string[] = [];
+
+export function computePathProgressPercent(
+  knownWordsCount: number,
+  totalWordsCount: number,
+  completedEventsCount: number
+): number {
+  const wordsRatio =
+    totalWordsCount > 0 ? Math.min(1, Math.max(0, knownWordsCount / totalWordsCount)) : 0;
+  const practiceRatio = Math.min(1, Math.max(0, completedEventsCount / 10));
+  if (totalWordsCount > 0) {
+    return Math.round((wordsRatio * 0.6 + practiceRatio * 0.4) * 100);
+  }
+  return Math.round(practiceRatio * 100);
+}
 
 export interface ExamTopicOption {
   id: string;
@@ -75,15 +91,11 @@ export function PathHome({
   visibleWordIds = DEFAULT_VISIBLE_WORD_IDS,
   limitReached = false
 }: PathHomeProps = {}) {
-  const [prefs, setPrefs] = useState<PathPrefs>(() => readPathPrefs());
-  const [dueTodayWordsCount, setDueTodayWordsCount] = useState<number>(() => {
-    const progress = readWordsProgress();
-    return countDueToday(new Date(), visibleWordIds, progress);
-  });
-  const [knownWordsCount, setKnownWordsCount] = useState<number>(() => {
-    const progress = readWordsProgress();
-    return countKnownWords(progress, visibleWordIds);
-  });
+  const [hydrated, setHydrated] = useState<boolean>(false);
+  const [prefs, setPrefs] = useState<PathPrefs>(() => ({ ...DEFAULT_PATH_PREFS }));
+  const [dueTodayWordsCount, setDueTodayWordsCount] = useState<number>(0);
+  const [knownWordsCount, setKnownWordsCount] = useState<number>(0);
+  const [completedEventsCount, setCompletedEventsCount] = useState<number>(0);
 
   // Modal / sheet states
   const [isFirstRunActive, setIsFirstRunActive] = useState<boolean>(false);
@@ -101,11 +113,22 @@ export function PathHome({
     const progress = readWordsProgress();
     setDueTodayWordsCount(countDueToday(new Date(), visibleWordIds, progress));
     setKnownWordsCount(countKnownWords(progress, visibleWordIds));
+    const events = readPathEvents();
+    const completed = events.filter(
+      (ev) => ev.name === 'intro_practice_done' || ev.name === 'practice_finished'
+    ).length;
+    setCompletedEventsCount(completed);
+    setHydrated(true);
   }, [wordIdsKey]);
 
   const daysLeft = prefs.examDate ? daysUntilExam(prefs.examDate) : null;
   const userFirstName = extractLearnerFirstName(userEmail);
   const topicTitle = getTopicTitle(prefs.selectedTopic, prefs.l1);
+  const progressPercent = computePathProgressPercent(
+    knownWordsCount,
+    visibleWordIds.length,
+    completedEventsCount
+  );
 
   // Resume card handlers
   const handleResumeIntro = () => {
@@ -141,7 +164,7 @@ export function PathHome({
 
   return (
     <main className="path-page">
-      {!prefs.onboarded || isFirstRunActive ? (
+      {hydrated && (!prefs.onboarded || isFirstRunActive) ? (
         <FirstRun
           initialPrefs={prefs}
           initialStep={firstRunInitialStep}
@@ -289,11 +312,11 @@ export function PathHome({
               className="path-progress-bar-wrap"
               role="progressbar"
               aria-label="Прогресс уровня"
-              aria-valuenow={40}
+              aria-valuenow={progressPercent}
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              <div className="path-progress-bar-fill" style={{ width: '40%' }} />
+              <div className="path-progress-bar-fill" style={{ width: `${progressPercent}%` }} />
             </div>
           </div>
           {daysLeft !== null ? (

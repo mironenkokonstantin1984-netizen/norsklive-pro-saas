@@ -30,7 +30,7 @@ export const CoachRequestSchema = z.object({
   scenarioId: z.string().min(1).max(120),
   level: z.enum(['A2', 'B1', 'B2']),
   part: z.enum(['presentation', 'picture', 'conversation']).optional(),
-  l1: z.enum(['ru', 'ua', 'en']),
+  l1: z.enum(['ru', 'ua', 'uk', 'en']).transform((v): 'ru' | 'ua' | 'en' => (v === 'uk' ? 'ua' : v)),
   persona: z.enum(['standard', 'interrupting', 'passive']),
   userText: z.string().trim().min(1).max(1000),
   history: z.array(HistoryTurnSchema).max(20).optional().default([]),

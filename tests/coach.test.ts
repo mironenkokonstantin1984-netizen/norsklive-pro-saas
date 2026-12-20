@@ -240,10 +240,11 @@ describe('NorskLive Pro M1a-1 Next.js Server & /api/coach', () => {
     });
 
     const parts = payload.contents[0].parts;
-    expect(parts.length).toBe(2);
-    expect(parts[0].text.includes(secretInjection)).toBe(false);
-    expect(parts[1].text).toBe(secretInjection);
-    expect(payload.generationConfig.temperature).toBe(0.2);
+    expect(parts.length).toBe(1);
+    expect(parts[0].text).toBe(secretInjection);
+    expect(payload.systemInstruction.parts[0].text.includes(secretInjection)).toBe(false);
+    expect('temperature' in payload.generationConfig).toBe(false);
+    expect(payload.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
     expect(payload.generationConfig.responseMimeType).toBe('application/json');
     expect(payload.generationConfig.responseSchema).toBeDefined();
     expect(payload.generationConfig.responseSchema?.properties?.feedback).toBeDefined();
@@ -720,7 +721,7 @@ describe('NorskLive Pro M1a-1 Next.js Server & /api/coach', () => {
       userText: 'Jeg jobber som kokk.',
       part: 'presentation'
     });
-    const promptTextPres = (payloadPres.contents[0].parts[0] as { text: string }).text;
+    const promptTextPres = payloadPres.systemInstruction.parts[0].text;
     expect(promptTextPres).toContain('Brukerens mål-nivå: A2');
     expect(promptTextPres).toContain('Eksamensdel: presentation');
     expect(promptTextPres).toContain('1-2 korte oppfølgingsspørsmål');
@@ -733,7 +734,7 @@ describe('NorskLive Pro M1a-1 Next.js Server & /api/coach', () => {
       userText: 'På bildet ser jeg et kontor.',
       part: 'picture'
     });
-    const promptTextPic = (payloadPic.contents[0].parts[0] as { text: string }).text;
+    const promptTextPic = payloadPic.systemInstruction.parts[0].text;
     expect(promptTextPic).toContain('Brukerens mål-nivå: B1');
     expect(promptTextPic).toContain('Eksamensdel: picture');
     expect(promptTextPic).toContain('detaljer eller gjenstander på bildet');

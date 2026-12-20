@@ -41,10 +41,14 @@ export function getOsloDateString(now: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-async function readPlan(client: QuotaAdminClientLike, userId: string): Promise<SubscriptionPlan> {
+async function readPlan(
+  client: QuotaAdminClientLike,
+  userId: string,
+  now: Date
+): Promise<SubscriptionPlan> {
   const { data: subRow, error: subErr } = await client
     .from('subscriptions')
-    .select('plan')
+    .select('plan, status, current_period_end')
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -52,7 +56,24 @@ async function readPlan(client: QuotaAdminClientLike, userId: string): Promise<S
     throw subErr;
   }
 
-  const rawPlan = (subRow as { plan?: string } | null)?.plan;
+  const row = subRow as {
+    plan?: string;
+    status?: string | null;
+    current_period_end?: string | null;
+  } | null;
+
+  if (!row) return 'free';
+  if (typeof row.status === 'string' && row.status !== 'active') {
+    return 'free';
+  }
+  if (typeof row.current_period_end === 'string' && row.current_period_end.length > 0) {
+    const endMs = Date.parse(row.current_period_end);
+    if (!Number.isNaN(endMs) && endMs <= now.getTime()) {
+      return 'free';
+    }
+  }
+
+  const rawPlan = row.plan;
   return rawPlan === 'exam_pass_90d' || rawPlan === 'monthly' ? rawPlan : 'free';
 }
 
@@ -66,11 +87,12 @@ export async function checkAiQuota(
   deps: QuotaDeps = {}
 ): Promise<QuotaCheckResult> {
   try {
+    const now = deps.now ?? new Date();
     const client = (deps.getAdminClient ?? getSupabaseAdmin)();
-    const plan = await readPlan(client, userId);
+    const plan = await readPlan(client, userId, now);
     const limit = DAILY_LIMITS[plan];
 
-    const today = getOsloDateString(deps.now);
+    const today = getOsloDateString(now);
     const { data: usageRow, error: usageErr } = await client
       .from('usage')
       .select('ai_calls')

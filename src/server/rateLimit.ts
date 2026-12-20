@@ -14,9 +14,12 @@ export interface RateLimitCheckFn {
 
 export function extractClientIp(req: Request): string {
   const forwardedFor = req.headers.get('x-forwarded-for');
-  if (!forwardedFor) return 'unknown';
-  const firstIp = forwardedFor.split(',')[0]?.trim();
-  return firstIp && firstIp.length > 0 ? firstIp : 'unknown';
+  if (forwardedFor) {
+    const firstIp = forwardedFor.split(',')[0]?.trim();
+    if (firstIp && firstIp.length > 0) return firstIp;
+  }
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  return realIp && realIp.length > 0 ? realIp : 'unknown';
 }
 
 export function createRateLimiter(options: RateLimitOptions = {}): RateLimitCheckFn {
@@ -26,8 +29,10 @@ export function createRateLimiter(options: RateLimitOptions = {}): RateLimitChec
   const maxEntries = options.maxEntries ?? 10_000;
   const hits = new Map<string, { count: number; resetAt: number }>();
   let callCount = 0;
+  let lastSweepAt = 0;
 
   const sweepExpired = (now: number): void => {
+    lastSweepAt = now;
     for (const [key, value] of hits.entries()) {
       if (value.resetAt <= now) {
         hits.delete(key);
@@ -54,7 +59,9 @@ export function createRateLimiter(options: RateLimitOptions = {}): RateLimitChec
 
       const activeRecord = hits.get(ip);
       if (!activeRecord) {
-        sweepExpired(now);
+        if (now - lastSweepAt >= windowMs) {
+          sweepExpired(now);
+        }
         hits.set(ip, { count: 1, resetAt: now + windowMs });
         return true;
       }

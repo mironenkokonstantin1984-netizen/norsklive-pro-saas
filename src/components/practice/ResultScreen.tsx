@@ -27,8 +27,8 @@ export function ResultScreen({ result }: ResultScreenProps) {
             ? 'Пенсум'
             : 'Работа');
 
-  const handleAddWord = useCallback((wordId: string) => {
-    addWordToDeck(wordId);
+  const handleAddWord = useCallback((wordId: string, word: string, translation?: string) => {
+    addWordToDeck(wordId, word, translation);
     setAddedWords((prev) => new Set([...prev, wordId]));
   }, []);
 
@@ -162,7 +162,7 @@ export function ResultScreen({ result }: ResultScreenProps) {
                     <button
                       type="button"
                       className={`practice-add-word-btn t-callout ${isAdded ? 'is-added' : ''}`}
-                      onClick={() => handleAddWord(word.id)}
+                      onClick={() => handleAddWord(word.id, word.word, word.translation)}
                       disabled={isAdded}
                       aria-label={
                         isAdded
